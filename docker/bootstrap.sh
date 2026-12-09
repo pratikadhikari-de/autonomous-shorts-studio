@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source docker/preflight.sh
+# Verify gitlinks before build; don't change a pinned upstream.
+git submodule update --init --recursive
+if git submodule status --recursive | grep -Eq '^[-+U]'; then echo "Submodule pin mismatch" >&2; exit 1; fi
+git submodule foreach --recursive 'test -z "$(git status --porcelain --untracked-files=no)"' >/dev/null
+compose=(docker compose -f compose.gpu.yaml)
+"${compose[@]}" config -q
+docker_root=$(docker info --format '{{.DockerRootDir}}')
+if [[ -d "$docker_root" && -r "$docker_root" ]]; then
+  available=$(df -Pk "$docker_root" | awk 'END {print $4}')
+  if (( available < 30 * 1048576 )); then
+    echo "Docker storage needs at least 30 GiB free for initial images; relocate Docker storage or free space first." >&2
+    exit 1
+  fi
+else
+  echo "Cannot inspect Docker storage from host; check free space before building." >&2
+fi
+# Explicit online build/acquisition; actual production jobs have no network.
+"${compose[@]}" pull ollama
+"${compose[@]}" run --rm --no-deps -T --entrypoint nvidia-smi ollama
+"${compose[@]}" build tools
+"${compose[@]}" run --rm -T tools python -m unittest discover -s tests -v
+"${compose[@]}" run --rm -T tools python -m mkdocs build --strict -d /studio/output/site
+"${compose[@]}" build speech renderer
+printf 'Container images built; use docker/acquire.sh to prepare weights.\n'

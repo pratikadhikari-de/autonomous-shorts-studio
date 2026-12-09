@@ -3,10 +3,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source docker/preflight.sh
-: "${STUDIO_OLLAMA_MODELS:?Point STUDIO_OLLAMA_MODELS to your local Ollama model cache}"
 studio_style="${1:-butterfly}"
 studio_seconds="${2:-45}"
 studio_model="${3:-qwen3:8b}"
+export STUDIO_QWEN_SIZE="${STUDIO_QWEN_SIZE:-auto}"
 studio_compose=(docker compose --project-name "studio-gpu-${UID}-$$" -f compose.gpu.yaml)
 
 cleanup() {
