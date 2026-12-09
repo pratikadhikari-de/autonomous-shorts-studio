@@ -77,3 +77,8 @@ Follow-up CI at c7a68c71 passed 26/26 offline tests and strict MkDocs in Docker 
 ## API-first corrective branch
 
 The owner supplied clean remote c462ce4 and approved stopping heavyweight local LLM execution. Added OmniRoute v3.8.55 as the seventh pinned submodule and an independent gateway service with Redis, strict free policy checks, role-specific routes, structured JSON validation and a CPU-only default media path. Original local models, evidence, and six upstream pins are retained. The API adapter and mocked tests are implemented; account onboarding, real free inference, vision review and complete production still require workstation validation.
+
+
+## Provider check failure follow-up
+
+Remote review of workstation commit 31406f6 found an already documented bridge HTTPS timeout and disabled Docker NAT/firewalling. The pinned gateway is still the latest stable version. Kept all seven upstream pins and added bounded, credential-free egress checks before onboarding and production plus a targeted rootless Docker repair procedure. The shared daemon is not restarted or edited remotely; preserve all account data and verify the local repair. Live credentials remain untested.

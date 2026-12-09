@@ -150,3 +150,8 @@ The workstation integrated remote `c06f5bee7cbadcda898791cbb4c7c8aea072d3f0` and
 | API text, vision, cost and production quality | BLOCKED | Provider egress and an approved account with fresh free quota are required. No provider inference or spending occurred during setup. Account dashboard verification, provider failover and an original API-directed Short remain pending. The media fixture uses the existing repository demo script. |
 
 Kokoro 82M used 1,024.5 MiB peak process RSS, no CUDA allocation, 4.08 seconds to load and 2.40 seconds of synthesis for four lines. HyperFrames took 38.49 seconds and used 2,009.2 MiB peak sampled process-tree RSS. Docker sampled one render interval at 106% CPU and 439 MiB container working set. That CPU number is a sample. Gateway and Redis were configured with 2 GiB and 256 MiB limits and sampled at 551 MiB and 5.8 MiB respectively before Redis repair. Logs and resource records are under `output/api-acceptance-20261209/`.
+
+
+## Provider transport correction
+
+The latest workstation evidence above isolates a bridge HTTPS failure. OmniRoute v3.8.55 is the current upstream stable release as checked on 9 December 2026; no version change or upstream modification is justified by that evidence. Added credential-free provider HTTPS probes, optional disposable host-network comparison, a fail-fast startup/production guard and offline regression tests. No API credentials, inference requests or spending are involved in the new transport check. The local daemon's network configuration has not been changed remotely. The owner/local operator must repair and verify bridge egress before treating provider authentication as a separate gate. See the [repair procedure](omniroute.md#troubleshoot-provider-check-failures).

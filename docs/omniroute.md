@@ -33,7 +33,7 @@ The script initializes only required renderer and Kokoro gitlinks, pulls the ver
 
 The private and egress networks use two small explicit subnets so Docker can start the gateway even when its automatic address pools are exhausted. If the defaults overlap another network on your host, set `STUDIO_API_PRIVATE_SUBNET` and `STUDIO_GATEWAY_EGRESS_SUBNET` to two unused, nonoverlapping subnets in `.env` before first startup. No daemon configuration change is required.
 
-On this workstation the dashboard and private network start, but the rootless daemon's `--iptables=false` flag prevents normal bridge egress. A public HTTPS control succeeds over the daemon's host network. Keep the provider allowlist closed until the bridge can reach official providers. Changing and restarting the shared Docker daemon requires owner approval.
+On this workstation the dashboard and private network start, but the rootless daemon's `--iptables=false` flag and disabled masquerading are the leading explanation for failed bridge egress. A public HTTPS control succeeded over host networking. Bootstrap now checks direct provider HTTPS before reporting onboarding readiness. Keep the provider allowlist closed until the bridge reaches the intended providers. See the [repair procedure](#troubleshoot-provider-check-failures) below. Changing and restarting the shared Docker daemon requires owner approval.
 
 ## 2. Connect accounts and enforce strict policy
 
@@ -117,3 +117,53 @@ If you deliberately want to run the historical offline pipeline, use STUDIO_INFE
 The gateway dashboard is loopback-only at http://localhost:20128. Redis is internal, and no Docker socket or host credential directory is mounted. Credentials and quota history persist in named volumes. Do not run compose down -v. Stop gateway services with docker compose stop omniroute redis; subsequent startup retains configuration.
 
 MkDocs is available via docker compose up -d docs at http://localhost:8000. Rebuild tools after code or documentation changes. The local gateway and offline media fixture have passed their operational checks. Production acceptance still requires authorized free text and vision calls and a complete API-directed video. See the [verification matrix](verification.md).
+
+
+## Troubleshoot provider check failures
+
+**9 December 2026:** OmniRoute 3.8.55 is still the latest stable upstream release ([release](https://github.com/cheaper-inference/OmniRoute/releases/tag/v3.8.55)). The workstation reported version 3.8.55, successful dashboard auth, Redis and DNS, but HTTPS timed out from the bridge; a disposable host-network container reached a public Groq page. The daemon was started with `--iptables=false` and masquerading was disabled. The recorded evidence points to broken bridge egress, not an established invalid-key or release-version defect. [Docker's firewall documentation](https://docs.docker.com/engine/network/packet-filtering-firewalls/#prevent-docker-from-manipulating-firewall-rules) explains why disabled rules without replacements break masquerading. Do not downgrade, change keys repeatedly, weaken TLS, use proxies to bypass provider restrictions, or switch production to host networking.
+
+### 1. Confirm the transport layer (no API keys)
+
+From the repository, with the existing gateway running:
+
+```bash
+bash docker/check-provider-egress.sh --compare-host groq openrouter nvidia
+```
+
+Omit provider names to probe the seven initial official API hosts. The script runs bounded HTTPS GET requests in the actual OmniRoute container, without reading stored credentials or generating tokens. A returned HTTP 401, 403, 429, 404 or 5xx means the HTTPS transport reached an HTTP server; none of those statuses verifies the key. DNS, TLS and timeout failures are separately labeled. If all selected bridge probes fail, the optional disposable host-network control uses the already installed image, no credentials, no mounts, and no server ports. The bridge result remains failing even if the host control works. A partial result is not proof every provider works. Other gateways, provider aliases and custom endpoints are not covered by this check.
+
+Bootstrap and the production wrapper stop before further inference when all seven probes fail. They do not automatically restart the daemon. A successful transport check does not override account permissions or strict routing rules.
+
+### 2. Repair the active rootless Docker daemon
+
+The actual change belongs to the workstation, not the OmniRoute application version. Ask the owner before changing the shared Docker configuration or restarting it. Preserve all unrelated projects, named volumes, .env, secrets and daemon settings.
+
+1. Run `docker context show`, `docker info --format '{{json .SecurityOptions}}'`, `docker ps`, and `systemctl --user cat docker.service`. Identify whether the active rootless daemon is systemd-managed or manually launched, and the effective command-line flags and configuration file. Do not edit the rootful daemon by accident. The usual rootless daemon config is `~/.config/docker/daemon.json` (or the configured XDG path), not /etc/docker/daemon.json. Check the actual service overrides and config-file flag. Record affected running containers and the reason the flags were disabled, if known.
+2. Back up the specific effective configuration and service drop-in before editing. Remove the disabling `--iptables=false` flag (or set the JSON `iptables` option to true if it is the source of the setting). Restore IP masquerading if it is explicitly disabled, by removing `--ip-masq=false` or setting `ip-masq` to true in the effective JSON configuration. Keep all other arguments and settings. Do not define the same option in both flags and JSON. Do not indiscriminately replace the unit, flush firewall rules or use sudo to change the host firewall. Docker's default bridge NAT/firewall support must work inside the rootless namespace.
+3. If editing a JSON config, validate it using the installed daemon's `dockerd --validate --config-file <actual-file>` command. Review the change and obtain permission for the brief interruption of the other Docker workloads before restarting. For the verified systemd user service, use:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user restart docker
+docker info
+```
+
+For a manually launched daemon, use its actual launcher and preserve its other arguments. If restart fails, restore the backed-up settings and relaunch the prior configuration; record the error rather than disabling firewalling again blindly. Consult [Docker rootless troubleshooting](https://docs.docker.com/engine/security/rootless/troubleshoot/) for kernel or iptables prerequisites if enabling the rules is unsupported on this host.
+
+4. Restart the studio gateway and verify the actual container's HTTPS transport:
+
+```bash
+docker compose up -d --wait omniroute
+bash docker/check-provider-egress.sh --compare-host groq openrouter nvidia
+```
+
+If the existing studio bridge was created without NAT, inspect its options and recreate only the studio's networks after stopping its jobs. `docker compose down` followed by `docker compose up -d --wait omniroute` preserves named volumes; do not add `-v`. Check for conflicts with the configured explicit subnets first. Never remove other projects' networks or data.
+
+### 3. Retry credential validation
+
+Once the specific provider reports HTTP_REACHED, use its official account/API-key flow and retry the native OmniRoute provider check. A credential-specific 401 points to the key or its auth type; 403 may instead be account/model permission. For NVIDIA the pinned validation model is `nvidia/nemotron-3.5-lightning-30b-a3b` and can be overridden with an available validation model; verify actual account permission first. [Upstream validation code](https://github.com/cheaper-inference/OmniRoute/blob/v3.8.55/src/lib/providers/nvidiaValidationModel.ts). If the provider's own authenticated endpoint works but OmniRoute still rejects the same key, capture a sanitized status and exact provider/model, then investigate that specific validator. Do not include raw secrets or upstream error bodies in reports.
+
+Use approved free accounts only; retain strict free policy and the allowlist. Once approved eligible capacity is available, run the existing `python -m omniroute_client --probe` command inside api-writer as described above.
+
+The remote correction adds diagnostic and startup gates, not a completed host repair. Workstation NAT restoration and real provider authentication remain pending.
