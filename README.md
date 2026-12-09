@@ -2,44 +2,29 @@
 
 Local procedural 2D comedy production. No generative video or image models.
 
-## Upstream reuse
+## Upstreams
+HyperFrames (render), Shortube (LLM client; uploader pending), Kokoro, Qwen3-TTS and Chatterbox (speech), Lemo-Opuscar (style/audio/ASR toolkit, evaluation pending). All pinned as unmodified submodules. Chatterbox is retired research as of August 2026; use only as an optional backend.
 
-| Submodule | Role | License |
-|---|---|---|
-| HyperFrames | HTML/SVG/GSAP to MP4 | Apache-2.0 |
-| Kokoro | Local speech | Apache-2.0 |
-| Shortube | Existing LLM client and future YouTube integration | MIT |
-
-All upstreams are pinned, unmodified Git submodules. Our adapters live outside third_party. Shortube's uploader is not enabled yet: its default public visibility and pickle token storage need a reviewed integration, including channel verification, consent and duplicate prevention.
-
-## Setup on Ubuntu
-
-Requires Python 3.11 or 3.12, Node >=22.19, Bun 1.4.4, FFmpeg and espeak-ng. Installation and initial model downloads require internet.
+## Hardware-aware host setup (Ubuntu)
+Python 3.11 or 3.12, Node >=22.19, Bun 1.4.4, FFmpeg, espeak-ng, Ollama. NVIDIA CUDA is the initial GPU target; other GPUs use CPU fallback pending validation. Initial downloads require internet.
 
     git clone --recurse-submodules https://github.com/pratikadhikari-de/autonomous-shorts-studio.git
     cd autonomous-shorts-studio
     sudo apt install ffmpeg espeak-ng python3-venv
     python3 -m venv .venv
     source .venv/bin/activate
-    pip install -r requirements.txt
-    pip install ./third_party/kokoro
-    (cd third_party/hyperframes && bun install --frozen-lockfile && bun run build)
-    npm install
+    python setup.py
+    python setup.py --apply
     python studio.py demo
 
-The demo creates output/<episode-id>/index.html, audio, storyboard and MP4. Use --prepare-only to compile the scene without invoking the renderer or TTS. Run from repository root.
+The first setup command only reports available CPU, RAM, NVIDIA VRAM, disk and a conservative model plan. Apply installs the recommended voice backend and Kokoro fallback in separate virtual environments. Use --all-voices to install all eligible backends. Model weights download on first use; Ollama model pulls during setup. Actual model limits are not benchmarked. CUDA compatibility must be verified by a real inference. Selection is based on available resources, not maximum theoretical capacity or proven model quality.
 
-For original LLM-written episodes, install and start Ollama and pull your chosen model:
-
-    ollama pull qwen2.5:7b
-    python studio.py generate --model qwen2.5:7b
-    python studio.py loop --model qwen2.5:7b --interval 86400
-
-The loop is local, sequential, and never uploads. Each exact storyboard is deduplicated. Output directories hold publication manifests for future integration. Stop with Ctrl+C. Use only a trusted local machine for credentials.
-
-## Status
-
-Initial integration draft, not an end-to-end verified release. Upstream interfaces inspected at pinned commits. No live upload, automated comedy scoring, analytics, semantic deduplication, or continuous deployment yet. First acceptance: render three different episodes, inspect their frames and audio, then implement private YouTube test uploads with explicit authorization.
-
+    python studio.py generate
+    python studio.py loop --interval 86400
+    python studio.py demo --prepare-only
     python -m unittest discover -s tests
 
+LLM inference completes and sends an explicit Ollama unload request, then the speech worker runs in its own subprocess and exits before rendering. Failed speech candidates fall through to installed, eligible alternatives. No parallel model residency is required. Only exact storyboard duplicates are prevented. Optional voices/human.wav and voices/robot.wav must be original or explicitly authorized reference clips longer than five seconds; never commit them. Chatterbox built-in conditioning may be available; otherwise missing reference audio triggers fallback.
+
+## Remaining
+Docker setup is pending; host preflight is implemented first. Lemo-Opuscar renderer/style/audio/ASR integration is not implemented yet; exclude image-generation styles. Full rendering, GPU compatibility, model quality, resource limits and automatic publishing remain unverified. Dry-run only. No live upload. 

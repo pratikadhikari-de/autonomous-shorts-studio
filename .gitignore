@@ -5,3 +5,7 @@ output/
 *.pkl
 client_secrets.json
 __pycache__/
+
+.venvs/
+hardware-plan.json
+voices/

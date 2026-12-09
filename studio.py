@@ -8,6 +8,9 @@ import shutil
 import subprocess
 import sys
 import time
+import os
+import urllib.request
+from hardware import probe, select
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "output"
@@ -51,7 +54,7 @@ def generate(model):
         max_tokens=1200))
 
 
-def speech(scene, path, pipeline):
+def legacy_speech(scene, path, pipeline):
     import numpy as np
     import soundfile as sf
     voice = "af_heart" if scene["speaker"] == "human" else "am_michael"
@@ -91,6 +94,46 @@ def compile_html(story, durations, audio):
     return template
 
 
+def unload_llm(model):
+    # The local Ollama API releases the model before speech inference.
+    from shortube.config import get_settings
+    url = get_settings().ollama_base_url.rstrip("/") + "/api/generate"
+    req = urllib.request.Request(url, data=json.dumps(
+        {"model":model, "keep_alive":0}).encode(), headers={"Content-Type":"application/json"})
+    with urllib.request.urlopen(req, timeout=60) as response:
+        response.read()
+
+
+def generate_and_unload(model):
+    try:
+        return generate(model)
+    finally:
+        unload_llm(model)
+
+
+def render_speech(path, plan):
+    errors = []
+    for voice in plan["voices"]:
+        engine = voice["engine"]
+        py = ROOT / ".venvs" / engine / "bin/python"
+        if not py.exists():
+            continue
+        env = os.environ.copy()
+        env["CUDA_VISIBLE_DEVICES"] = str(voice["gpu"]) if voice["device"]=="cuda" else ""
+        cmd = [str(py), str(ROOT / "voice_worker.py"), engine, voice["size"], voice["device"], str(path)]
+        if (ROOT / "voices").is_dir():
+            cmd += ["--reference-dir", str(ROOT / "voices")]
+        try:
+            subprocess.run(cmd, check=True, env=env, timeout=3600)
+            durations = json.loads((path / "durations.json").read_text())
+            (path / "voice-backend.json").write_text(json.dumps(voice, indent=2))
+            return durations
+        except (subprocess.SubprocessError, OSError, ValueError) as exc:
+            errors.append(f"{engine}/{voice['size']}: {exc}")
+            print(errors[-1], file=sys.stderr)
+    raise RuntimeError("No eligible voice backend succeeded: " + "; ".join(errors))
+
+
 def produce(story, prepare_only=False):
     validate(story)
     canonical = json.dumps(story, sort_keys=True, ensure_ascii=False)
@@ -103,10 +146,7 @@ def produce(story, prepare_only=False):
     (path / "story.json").write_text(canonical)
     durations = [4.0] * len(story["scenes"])
     if not prepare_only:
-        from kokoro import KPipeline
-        pipeline = KPipeline(lang_code="a", device="cpu")
-        durations = [speech(s, path / f"voice{i}.wav", pipeline) + 0.65
-                     for i,s in enumerate(story["scenes"])]
+        durations = render_speech(path, select(probe()))
         shutil.copyfile(ROOT / "node_modules/gsap/dist/gsap.min.js", path / "gsap.min.js")
     (path / "index.html").write_text(compile_html(story, durations, not prepare_only))
     if prepare_only:
@@ -125,7 +165,7 @@ def produce(story, prepare_only=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["demo", "generate", "loop"])
-    parser.add_argument("--model", default="qwen2.5:7b")
+    parser.add_argument("--model", default=None)
     parser.add_argument("--interval", type=int, default=86400)
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
@@ -133,7 +173,8 @@ def main():
         parser.error("interval must be at least 60 seconds")
     while True:
         try:
-            produce(DEMO if args.mode=="demo" else generate(args.model), args.prepare_only)
+            model = args.model or (select(probe())["llm"] if args.mode != "demo" else None)
+            produce(DEMO if args.mode=="demo" else generate_and_unload(model), args.prepare_only)
         except Exception as exc:
             if args.mode != "loop":
                 raise
