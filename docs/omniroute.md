@@ -31,7 +31,26 @@ bash docker/api-bootstrap.sh
 
 The script initializes only required renderer and Kokoro gitlinks, pulls the versioned gateway and Redis images, builds tools/renderer/Kokoro (Docker cache can reuse existing layers), runs offline tests and starts the persistent gateway. It does not download any LLM or start Ollama. Open http://localhost:20128.
 
+The private and egress networks use two small explicit subnets so Docker can start the gateway even when its automatic address pools are exhausted. If the defaults overlap another network on your host, set `STUDIO_API_PRIVATE_SUBNET` and `STUDIO_GATEWAY_EGRESS_SUBNET` to two unused, nonoverlapping subnets in `.env` before first startup. No daemon configuration change is required.
+
 ## 2. Connect accounts and enforce strict policy
+
+### Provider registration and approval
+
+Create accounts and keys yourself. Enter provider keys only in the local OmniRoute dashboard under **Providers**. Keep each connection disabled until the exact account, model, quota and billing behavior are verified. No provider is currently approved or live-tested on this workstation.
+
+| Provider | Where to start | Published evidence and decision |
+| --- | --- | --- |
+| GroqCloud | [Create a project API key](https://console.groq.com/keys) | Check the organization is on Free. The public Free table lists Qwen3.8 27B and GPT-OSS 120B at 30 RPM, 1,000 RPD, 8,000 TPM and 200,000 TPD. Qwen3.8 accepts text and images and supports native structured output. The pinned release marks both entries as hard-stop candidates and has a Groq quota adapter. Live quota freshness and eligibility remain unverified. [Limits](https://console.groq.com/docs/rate-limits) · [Billing FAQ](https://console.groq.com/docs/billing-faqs) · [Qwen model card](https://console.groq.com/docs/model/qwen/qwen3.8-27b) |
+| Google AI Studio | [Create a Gemini API key](https://aistudio.google.com/apikey) | Use an eligible project with Cloud Billing disabled. Check an exact free-tier Gemini model that supports image input and structured output. Quotas are per project and RPD resets at midnight Pacific. RPM, RPD and token allowance come from the selected project. [Pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) |
+| OpenRouter | [Create an API key](https://openrouter.ai/keys) | Start with an unfunded Free account. Approve explicit `:free` IDs with the required text or vision capability. Free variants share 20 RPM and 50 RPD without purchased credits. A normal key can also address paid model IDs on a funded account. Verify a hard stop, the reset window and the upstream model terms before enabling. [Free models](https://openrouter.ai/collections/free-models) |
+| NVIDIA NIM | [NVIDIA Build API keys](https://build.nvidia.com/settings/api-keys) | Check the exact model and account allowance in NVIDIA Build. The hosted trial terms restrict use and distribution, so this route stays disabled unless the intended use and output rights are verified. Do not assume a quota or credit expiration from a public catalog. [API trial terms](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf) |
+| Z.ai | [Z.ai open platform](https://z.ai/manage-apikey/apikey-list) | Check current token pricing for the exact ID. Free cached-input storage does not make input or output free. Verify the account limits, a hard stop, and terms before connecting. [Pricing](https://docs.z.ai/guides/overview/pricing) |
+| Vercel AI Gateway | [Open the team dashboard](https://vercel.com/dashboard) | The free credit is account- and model-dependent. Verify payment method requirements, eligible IDs, period and expiry, disabled auto-reload, and whether a charge is possible. Keep disconnected until the owner approves a verified hard stop and the pinned gateway supports the route. [Gateway pricing](https://vercel.com/docs/ai-gateway/pricing) |
+
+For each connection capture the region and account tier, exact model ID, text and vision modalities, native JSON or prompt-envelope support, RPM, RPD, TPM, TPD, context and output limits, shared quota pool, reset and credit expiry, and whether billing or auto-top-up is enabled. Record the applicable automation and commercial terms. Keep secrets and account identifiers out of results. An account's free quota and the provider response receipt are required to establish actual eligibility and zero spend.
+
+The pinned release lacks hard-stop metadata for the relevant Gemini, NVIDIA and OpenRouter catalog entries. An account showing free tokens will still be excluded by strict policy. Z.ai and Vercel have quota adapters, but no matching hard-stop free catalog entry was found. Cloudflare Workers AI is a potential second candidate. The pinned Mistral Small 3.1 entry has hard-stop metadata and a quota adapter. Workers Free has a shared daily allowance of 10,000 Neurons reset at midnight UTC. Image input on the exact routed endpoint remains unverified. [Pinned free catalog](https://github.com/cheaper-inference/OmniRoute/blob/v3.8.55/open-sse/config/freeModelCatalog.data.ts) · [Pinned quota adapters](https://github.com/cheaper-inference/OmniRoute/blob/v3.8.55/open-sse/services/usage/fetcherProviders.ts) · [Cloudflare plan limits](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 
 1. Complete local dashboard authentication. Register with providers yourself and enter official API credentials in OmniRoute's Providers UI. Start with NVIDIA, Google AI Studio, Groq, OpenRouter and Z.ai only if the specific account and API permit the intended automated use in your region. Do not configure consumer chat/session scraping, proxy workarounds, extra accounts to evade limits, or unapproved third-party endpoints.
 2. In Settings enable strict free access, hide paid models and exclude ToS-avoid providers. Set a nonempty model visibility allowlist containing provider-qualified IDs or provider-qualified globs for the official routes you approve. Use the actual provider identifiers shown by OmniRoute; do not assume every displayed model is free. Do not add a blanket wildcard or unofficial provider.
@@ -42,6 +61,8 @@ The script initializes only required renderer and Kokoro gitlinks, pulls the ver
 ```bash
 docker compose run --rm -T api-writer python -m omniroute_client
 ```
+
+The local gateway was initialized with `studio-disabled/no-approved-models` as a placeholder that matches no provider. The studio reports blocked onboarding and sends no completion request while that is the only entry. Replace it with exact provider-qualified IDs only after owner approval and free-tier verification.
 
 The pinned [strict policy](https://github.com/cheaper-inference/OmniRoute/blob/v3.8.55/docs/routing/STRICT_ZERO_COST.md) requires verified hard-stop free allowance and fresh quota state for credentialed routes, or a genuine no-auth route. It excludes unknown, stale and exhausted capacity; the model visibility list narrows that pool. See [model exposure](https://github.com/cheaper-inference/OmniRoute/blob/v3.8.55/docs/routing/MODEL_EXPOSURE_LIST.md) and [auto-combo](https://github.com/cheaper-inference/OmniRoute/blob/v3.8.55/docs/routing/AUTO-COMBO.md).
 
@@ -78,14 +99,14 @@ The OpenAI-compatible adapter defaults to a JSON envelope in the prompt plus loc
 
 ## 5. Optional expressive speech and offline fallback
 
-For higher-quality voices, explicitly opt in to Qwen3-TTS rather than a local LLM:
+For higher-quality local voices, explicitly opt in to Qwen3-TTS:
 
 ```bash
 bash docker/api-acquire.sh qwen3
 STUDIO_LOCAL_VOICE=qwen3 STUDIO_QWEN_SIZE=1.7B bash docker/autonomous.sh 'An anxious toaster has a job interview' 20
 ```
 
-This requires working CUDA/CDI and sufficient GPU memory. Speech is still isolated and rendering stays CPU-only. Kokoro is the lowest-resource default; its four voice mappings retain character identity but do not match Qwen's expressive delivery. Cloud TTS is not implemented in this iteration.
+This requires working CUDA/CDI and sufficient GPU memory. Speech is isolated and rendering stays CPU-only. Kokoro is the lowest-resource default. Groq publishes a Free plan allowance for its Orpheus English TTS endpoint, which is a candidate for a separately approved future comparison. No cloud speech calls were made, and the studio has no gateway speech adapter. [Groq speech rate limits](https://console.groq.com/docs/rate-limits)
 
 If you deliberately want to run the historical offline pipeline, use STUDIO_INFERENCE_BACKEND=ollama with docker/autonomous.sh and follow the [offline GPU guide](docker-gpu.md). No automatic local or paid fallback occurs when a free API route fails.
 
@@ -93,4 +114,4 @@ If you deliberately want to run the historical offline pipeline, use STUDIO_INFE
 
 The gateway dashboard is loopback-only at http://localhost:20128. Redis is internal, and no Docker socket or host credential directory is mounted. Credentials and quota history persist in named volumes. Do not run compose down -v. Stop gateway services with docker compose stop omniroute redis; subsequent startup retains configuration.
 
-MkDocs is available via docker compose up -d docs at http://localhost:8000. Rebuild tools after code or documentation changes. The implementation is not production accepted until a real gateway instance, authorized free text and vision calls, CPU speech and a complete API-directed video pass local testing. Existing local LLM models and caches are preserved.
+MkDocs is available via docker compose up -d docs at http://localhost:8000. Rebuild tools after code or documentation changes. The local gateway and offline media fixture have passed their operational checks. Production acceptance still requires authorized free text and vision calls and a complete API-directed video. See the [verification matrix](verification.md).

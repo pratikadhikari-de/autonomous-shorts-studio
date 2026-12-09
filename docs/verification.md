@@ -1,6 +1,6 @@
 # Verification
 
-**Project gate: no-go.** The topic-only test exhausted its three attempts at the first animated shot and ended before rendering. The supervised Docker demo passed the media checks recorded below. [Development log](development-log.md)
+API-first infrastructure and offline media are verified. Production acceptance is blocked on an approved provider with verified free text and vision capacity. The historical offline GPU experiments are retained below.
 
 ## Docker GPU model runs — 9 December 2026
 
@@ -134,3 +134,18 @@ The streaming benchmark saves partial model output on interrupted requests. Buil
 The preceding workstation evidence concerns the earlier offline implementation, not the new API-first path. New CI results must be recorded separately. No provider API has been called by the remote implementation. Follow [API-first guide](omniroute.md) for explicit onboarding and acceptance probes.
 
 **Remote CI evidence:** [run 48372035833](https://github.com/pratikadhikari-de/autonomous-shorts-studio/actions/runs/48372035833) at 6d3150c passed 35/35 offline regression tests, shell syntax, Compose configuration, tools container build, prepare-only compilation and strict MkDocs. API-specific tests cover unsafe policy rejection, free-only role restrictions, JSON Schema and usage evidence, quota-failure propagation without local fallback, mocked director checkpoints and vision image formatting. Verified remote tree retains all six original pins and adds only the OmniRoute gitlink; main remains 80bf877. These checks do not start a live gateway, make real provider requests or validate CPU media playback. The upstream [Docker publication workflow](https://github.com/cheaper-inference/OmniRoute/actions/runs/47662471466) reports success at the pinned release; the image pull and digest must be checked on the workstation.
+
+## API-first workstation acceptance on 9 December 2026
+
+The workstation integrated remote `c06f5bee7cbadcda898791cbb4c7c8aea072d3f0` and verified all seven submodule checkouts. Ubuntu 22.04.5, the i7-13650HX and the RTX 4070 are unchanged. At preflight 45 GiB of RAM, 24 GiB on Docker's root filesystem and 612 GiB on the workspace SSD were available. After the builds and media test, about 17 GiB and 607 GiB remained on those filesystems. Docker's root is `/home/pratik/.local/share/docker`. No local LLM was started or acquired.
+
+| Gate | Result | Workstation evidence |
+| --- | --- | --- |
+| Gateway version, network and auth | PASS | OmniRoute reports 3.8.55. The published digest is `sha256:b0cd40ffb2e86e392191585ee06674bf9cbe51b92069b273b00395e75c04ab4d`. The dashboard binds to `127.0.0.1:20128`, login returned HTTP 200, and unauthenticated settings returned 401. Explicit private and egress subnets resolved the host's exhausted Docker address pools. |
+| Redis health and persistence | PASS | Redis 8.6.5-alpine returned PONG and `rdb_last_bgsave_status:ok` after switching to the existing data volume's owner. Its snapshot previously failed with permission denied. Both gateway and Redis use named volumes. |
+| Policy and key separation | PASS | The active settings report strict free access, paid-model hiding, ToS exclusion, and the unapproved-provider placeholder. The management key read settings with HTTP 200. The inference key was denied with 403. The autonomous wrapper stopped before dispatch. |
+| Offline regressions and docs | PASS | 37 tests, Compose validation, strict MkDocs and HTTP 200 on the local docs. Tests exercise blocked pre-dispatch onboarding, schema validation and simulated gateway errors without provider calls. |
+| CPU speech, rendering and verification | PASS | The repository fixture at `output/ddcd6e4e4e060dc54179/short.mp4` is exactly 15 seconds at 1080 × 1920, 30 FPS and 450 decoded frames. It has AAC audio. Faster Whisper Base English matched all four lines, caption readability passed, and measured speech offsets were 0 ms. CPU HyperFrames capture to disk completed after streaming capture stalled before its first frame. |
+| API text, vision, cost and production quality | BLOCKED | No approved account is connected to the studio routes. No provider inference or spending occurred during setup. Account dashboard verification, provider failover and an original API-directed Short remain pending. The media fixture uses the existing repository demo script. |
+
+Kokoro 82M used 1,024.5 MiB peak process RSS, no CUDA allocation, 4.08 seconds to load and 2.40 seconds of synthesis for four lines. HyperFrames took 38.49 seconds and used 2,009.2 MiB peak sampled process-tree RSS. Docker sampled one render interval at 106% CPU and 439 MiB container working set. That CPU number is a sample. Gateway and Redis were configured with 2 GiB and 256 MiB limits and sampled at 551 MiB and 5.8 MiB respectively before Redis repair. Logs and resource records are under `output/api-acceptance-20261209/`.
