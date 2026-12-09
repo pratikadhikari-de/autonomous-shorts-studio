@@ -1,54 +1,96 @@
-# Docker CDI isolates inference on a private loopback namespace with no egress.
+# Container-owned runtimes. Network access is restricted to explicit acquisition jobs.
+x-ollama-image: &ollama-image ollama/ollama:0.40.13@sha256:b2f0122c476bc9fe7ce679d8bb4bd555351e25e2554eefb156f61cb0a89cf429
+x-ollama-env: &ollama-env
+  OLLAMA_HOST: 127.0.0.1:11434
+  OLLAMA_MODELS: /models
+  OLLAMA_NO_CLOUD: "1"
+  OLLAMA_NOPRUNE: "1"
+  OLLAMA_NUM_PARALLEL: "1"
+  OLLAMA_MAX_LOADED_MODELS: "1"
 x-studio: &studio
   working_dir: /studio
   init: true
-  devices:
-    - nvidia.com/gpu=all
+  read_only: true
+  tmpfs:
+    - /tmp:size=1g,mode=1777
   environment: &studio-env
     STUDIO_REQUIRE_GPU: "1"
     STUDIO_OLLAMA_MEM_BYTES: "${STUDIO_OLLAMA_MEM_BYTES:-}"
-    STUDIO_QWEN_SIZE: "${STUDIO_QWEN_SIZE:-0.6B}"
+    STUDIO_QWEN_SIZE: "${STUDIO_QWEN_SIZE:-auto}"
+    STUDIO_WRITER_MODEL: "${STUDIO_WRITER_MODEL:-}"
+    STUDIO_SCENE_MODEL: "${STUDIO_SCENE_MODEL:-}"
+    STUDIO_REVIEW_MODEL: "${STUDIO_REVIEW_MODEL:-}"
     HF_HOME: /studio/.cache/huggingface
     HF_HUB_OFFLINE: "1"
     TRANSFORMERS_OFFLINE: "1"
     PYTHONDONTWRITEBYTECODE: "1"
-    WHISPER_MODEL: "${STUDIO_WHISPER_MODEL:-/studio/.cache/whisper-base.en}"
+    WHISPER_MODEL: /studio/.cache/whisper-base.en
   volumes:
-    - .:/studio:ro
     - ./output:/studio/output
     - ./.cache:/studio/.cache
-  mem_limit: 12g
+    - ./voices:/studio/voices:ro
+  mem_limit: "${STUDIO_WORKER_MEM_BYTES:-12884901888}"
+x-gpu: &gpu
+  devices:
+    - nvidia.com/gpu=all
 
 services:
   ollama:
-    image: nvidia/cuda:12.8.0-base-ubuntu22.04
+    image: *ollama-image
     pull_policy: never
     network_mode: none
-    devices:
-      - nvidia.com/gpu=all
-    environment:
-      OLLAMA_HOST: 127.0.0.1:11434
-      OLLAMA_MODELS: /models
-      OLLAMA_NO_CLOUD: "1"
-      OLLAMA_NOPRUNE: "1"
-      OLLAMA_NUM_PARALLEL: "1"
-      OLLAMA_MAX_LOADED_MODELS: "1"
+    <<: *gpu
+    environment: *ollama-env
     volumes:
-      - ${STUDIO_OLLAMA_BINARY:-/usr/local/bin/ollama}:/usr/local/bin/ollama:ro
-      - ${STUDIO_OLLAMA_LIBRARIES:-/usr/local/lib/ollama}:/usr/local/lib/ollama:ro
-      - ${STUDIO_OLLAMA_MODELS:?Set STUDIO_OLLAMA_MODELS to your local model cache}:/models:ro
-    command: ["/usr/local/bin/ollama", "serve"]
+      - ${STUDIO_OLLAMA_MODELS:-./.cache/ollama/models}:/models:ro
     healthcheck:
-      test: ["CMD", "/usr/local/bin/ollama", "list"]
+      test: ["CMD", "ollama", "list"]
       interval: 3s
       timeout: 2s
       retries: 20
-    mem_limit: ${STUDIO_OLLAMA_MEM_BYTES:-37580963840}
+    mem_limit: "${STUDIO_OLLAMA_MEM_BYTES:-37580963840}"
+
+  acquire-llm:
+    image: *ollama-image
+    pull_policy: never
+    profiles: [acquire]
+    environment: *ollama-env
+    volumes:
+      - ${STUDIO_OLLAMA_MODELS:-./.cache/ollama/models}:/models
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        ollama serve & server=$$!
+        trap 'kill "$$server" 2>/dev/null || true' EXIT
+        for n in $$(seq 1 60); do
+          if ollama list >/dev/null 2>&1; then break; fi
+          sleep 1
+        done
+        ollama list >/dev/null
+        for model in  ${STUDIO_PULL_MODELS:?Set STUDIO_PULL_MODELS}; do ollama pull "$$model"; done
+    mem_limit: 4g
+
+  tools:
+    <<: *studio
+    image: autonomous-shorts-studio-tools:local
+    build:
+      context: .
+      dockerfile: docker/studio.Dockerfile
+      target: tools
+    network_mode: none
+    profiles: [tools]
+    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-v"]
+
+  docs:
+    <<: *studio
+    image: autonomous-shorts-studio-tools:local
+    profiles: [tools]
+    ports: ["127.0.0.1:8000:8000"]
+    command: ["python", "-m", "mkdocs", "serve", "-a", "0.0.0.0:8000"]
 
   writer:
-    <<: *studio
-    image: python:3.12.16-slim-bookworm
-    pull_policy: never
+    <<: [*studio, *gpu]
+    image: autonomous-shorts-studio-tools:local
     network_mode: service:ollama
     depends_on:
       ollama:
@@ -56,19 +98,87 @@ services:
     profiles: [jobs]
 
   speech:
-    <<: *studio
+    <<: [*studio, *gpu]
     image: autonomous-shorts-studio-speech:local
-    pull_policy: never
+    build:
+      context: .
+      dockerfile: docker/studio.Dockerfile
+      target: speech
     network_mode: none
     profiles: [jobs]
 
   renderer:
-    <<: *studio
+    <<: [*studio, *gpu]
     image: autonomous-shorts-studio-renderer:local
-    pull_policy: never
+    build:
+      context: .
+      dockerfile: docker/studio.Dockerfile
+      target: renderer
     network_mode: none
     shm_size: 1g
     environment:
       <<: *studio-env
       STUDIO_GPU_ENCODING: "1"
+      STUDIO_RENDER_ONLY: "1"
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
     profiles: [jobs]
+
+  kokoro:
+    <<: *studio
+    image: autonomous-shorts-studio-kokoro:local
+    build:
+      context: .
+      dockerfile: docker/studio.Dockerfile
+      target: kokoro
+    network_mode: none
+    profiles: [optional]
+
+  chatterbox:
+    <<: [*studio, *gpu]
+    image: autonomous-shorts-studio-chatterbox:local
+    build:
+      context: .
+      dockerfile: docker/studio.Dockerfile
+      target: chatterbox
+    network_mode: none
+    profiles: [optional]
+
+  acquire-speech:
+    <<: *studio
+    image: autonomous-shorts-studio-speech:local
+    environment:
+      <<: *studio-env
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
+    profiles: [acquire]
+    command: ["python", "fetch_models.py", "qwen3"]
+
+  acquire-asr:
+    <<: *studio
+    image: autonomous-shorts-studio-renderer:local
+    environment:
+      <<: *studio-env
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
+    profiles: [acquire]
+    command: ["python", "fetch_models.py", "whisper"]
+
+  acquire-kokoro:
+    <<: *studio
+    image: autonomous-shorts-studio-kokoro:local
+    environment:
+      <<: *studio-env
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
+    profiles: [acquire]
+    command: ["python", "fetch_models.py", "kokoro"]
+
+  acquire-chatterbox:
+    <<: *studio
+    image: autonomous-shorts-studio-chatterbox:local
+    environment:
+      <<: *studio-env
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
+    profiles: [acquire]
+    command: ["python", "fetch_models.py", "chatterbox"]
