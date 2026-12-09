@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent
 GIB = 1024**3
 
 
-def probe():
+def probe(quick=False):
     mem = {}
     for line in Path("/proc/meminfo").read_text().splitlines():
         key, value = line.split(":", 1)
@@ -19,7 +19,10 @@ def probe():
     current = Path("/sys/fs/cgroup/memory.current")
     if limit.exists() and current.exists() and limit.read_text().strip() != "max":
         available = min(available, max(0, int(limit.read_text()) - int(current.read_text())))
+    if quick:
+        return {"ram_available_gib": available / GIB}
     gpus = []
+    gpu_error = None
     try:
         result = subprocess.run(["nvidia-smi", "--query-gpu=index,name,memory.total,memory.free",
                                  "--format=csv,noheader,nounits"], capture_output=True,
@@ -28,10 +31,11 @@ def probe():
             index, name, total, free = [x.strip() for x in line.split(",")]
             gpus.append({"index": int(index), "name": name,
                          "total_gib": int(total)/1024, "free_gib": int(free)/1024})
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        gpu_error = getattr(error, "stderr", None) or str(error)
     return {"cpu_threads": len(os.sched_getaffinity(0)), "ram_total_gib": mem["MemTotal"]/GIB,
             "ram_available_gib": available/GIB, "gpus": gpus,
+            "nvidia_probe_error": gpu_error,
             "disk_free_gib": shutil.disk_usage(ROOT).free/GIB,
             "tools": {name: shutil.which(name) for name in
                       ("python3", "node", "bun", "ffmpeg", "ollama", "docker")}}
@@ -73,8 +77,13 @@ if __name__ == "__main__":
     import argparse
     p = argparse.ArgumentParser()
     p.add_argument("--output", type=Path)
+    p.add_argument("--report", action="store_true", help="Collect detailed host inventory without selecting models")
     args = p.parse_args()
-    plan = select(probe())
+    if args.report:
+        from inventory import report
+        plan = report()
+    else:
+        plan = select(probe())
     data = json.dumps(plan, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

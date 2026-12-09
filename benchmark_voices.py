@@ -1,0 +1,69 @@
+"""Produce repeatable, blinded listening sets for installed voice backends."""
+import argparse
+from pathlib import Path
+import secrets
+import sys
+
+from creative import write_json
+from hardware import ROOT, probe
+from media import audio_lengths, run_job, runtime_env
+
+SCRIPTS = [
+    ("human", "think", "Oh, perfect. Your printer is out of apologies again."),
+    ("robot", "shock", "Wait, the emergency exit leads to another staff meeting?"),
+    ("human", "fall", "I said shred the receipt! That was my winning lottery ticket!"),
+    ("robot", "spin", "Do I water the cloud, or does the cloud water itself?"),
+    ("human", "jump", "We did it! The microwave finally thinks we are adults!"),
+    ("robot", "talk", "Ha ha! Even the coffee machine laughed at my password."),
+    ("human", "dodge", "I, uh... borrowed your time machine. I'll return it yesterday."),
+    ("robot", "think", "Technically, the doorbell has tenure. You can knock, though."),
+    ("human", "shock", "Was that the toaster, or did the dog just get promoted?"),
+    ("robot", "jump", "Surprise! We are on the moon! Your parking meter's still running."),
+]
+CANDIDATES = {"kokoro": ("kokoro", "82M", 6), "qwen-small": ("qwen3", "0.6B", 12),
+              "qwen-large": ("qwen3", "1.7B", 15), "qwen-design": ("qwen3", "design", 15),
+              "nano": ("chatterbox", "nano", 8), "turbo": ("chatterbox", "turbo", 10)}
+
+
+def benchmark(candidates, output, repeats):
+    output.mkdir(parents=True, exist_ok=True)
+    story = {"title": "Voice listening comparison",
+             "scenes": [{"speaker": speaker, "action": action, "line": line}
+                        for speaker, action, line in SCRIPTS]}
+    write_json(output / "scripts.json", story)
+    order = list(candidates)
+    secrets.SystemRandom().shuffle(order)
+    mapping = {}
+    for index, name in enumerate(order):
+        label = f"voice-{index + 1:02}"
+        engine, size, minimum = CANDIDATES[name]
+        py = ROOT / ".venvs" / engine / "bin/python"
+        mapping[label] = name
+        write_json(output / "answer-key.json", mapping)
+        for repeat in range(1, repeats + 1):
+            attempt = output / label / f"take-{repeat}"
+            attempt.mkdir(parents=True, exist_ok=True)
+            write_json(attempt / "story.json", story)
+            if not py.exists() or probe(quick=True)["ram_available_gib"] < minimum:
+                write_json(attempt / "result.json", {"status": "BLOCKED", "reason": "Environment or RAM"})
+                continue
+            env = runtime_env()
+            env["CUDA_VISIBLE_DEVICES"] = ""
+            try:
+                stats = run_job([str(py), str(ROOT / "voice_worker.py"), engine, size, "cpu", str(attempt)],
+                                attempt / "worker.log", env=env, timeout=1800)
+                lengths = audio_lengths(story, attempt)
+                write_json(attempt / "result.json", {"status": "PASS", "worker_exited": True,
+                                                     "clip_seconds": lengths, **stats})
+            except (OSError, RuntimeError, ValueError) as error:
+                write_json(attempt / "result.json", {"status": "FAIL", "reason": str(error)})
+                print(error, file=sys.stderr)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("candidates", nargs="+", choices=CANDIDATES)
+    parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--output", type=Path, default=Path("output/benchmarks/voices"))
+    args = parser.parse_args()
+    benchmark(args.candidates, args.output, args.repeats)

@@ -7,6 +7,7 @@ client_secrets.json
 __pycache__/
 
 .venvs/
+.cache/
 hardware-plan.json
 voices/
 
