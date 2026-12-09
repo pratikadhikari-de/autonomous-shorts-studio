@@ -302,12 +302,16 @@ def review_board(directory, times):
     elapsed = 0.0
     thumbs = directory / "review-frames"
     thumbs.mkdir(exist_ok=True)
+    for stale in thumbs.glob("*.jpg"):
+        stale.unlink()
     for i, duration in enumerate(times):
-        run_job(["ffmpeg", "-nostdin", "-y", "-v", "error", "-ss", str(elapsed + duration / 2),
-                 "-i", str(directory / "short.mp4"), "-vf", "scale=180:320", "-frames:v", "1",
-                 "-update", "1", str(thumbs / f"{i:02}.jpg")], thumbs / f"{i:02}.log", timeout=30)
+        for j, fraction in enumerate((.15, .5, .85)):
+            n = i * 3 + j
+            run_job(["ffmpeg", "-nostdin", "-y", "-v", "error", "-ss", str(elapsed + duration * fraction),
+                     "-i", str(directory / "short.mp4"), "-vf", "scale=180:320", "-frames:v", "1",
+                     "-update", "1", str(thumbs / f"{n:02}.jpg")], thumbs / f"{n:02}.log", timeout=30)
         elapsed += duration
-    rows = math.ceil(len(times) / 3)
+    rows = len(times)
     run_job(["ffmpeg", "-nostdin", "-y", "-v", "error", "-framerate", "1",
              "-i", str(thumbs / "%02d.jpg"), "-vf", f"tile=3x{rows}", "-frames:v", "1",
              "-update", "1", str(directory / "review-board.jpg")], directory / "review-board.log", timeout=30)

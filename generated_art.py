@@ -35,7 +35,7 @@ def text(value, limit):
     return isinstance(value, str) and 0 < len(value.strip()) <= limit and len(value) <= limit
 
 
-def validate_direction(plan, duration):
+def _validate_direction(plan, duration):
     if not text(plan["title"], 90) or not text(plan["premise"], 800):
         raise ValueError("title or premise length")
     if plan["voice_size"] not in ("0.6B", "1.7B") or plan["speaker"] not in SPEAKERS or not text(plan["delivery"], 240):
@@ -64,7 +64,7 @@ def validate_direction(plan, duration):
         raise ValueError("expected some narration")
 
 
-def validate_visual(visual, prefix=""):
+def _validate_visual(visual, prefix=""):
     raw = visual["svg"].strip()
     if not raw or len(raw) > 16000 or "<!" in raw or "<?" in raw:
         raise ValueError("SVG must be a bounded document without a declaration")
@@ -153,3 +153,17 @@ body{{background:{direction["background"]};color:{direction["text_color"]}}}
                     "SCENES": "".join(sections), "AUDIO": "".join(tracks),
                     "TIMELINE": "\n".join(commands), "ACCENT": direction["accent"]}
     return re.sub(r"%%([A-Z]+)%%", lambda item: replacements[item[1]], template)
+
+
+def validate_direction(plan, duration):
+    try:
+        _validate_direction(plan, duration)
+    except (KeyError, TypeError, AttributeError, OverflowError) as error:
+        raise ValueError(f"Malformed direction: {error}") from error
+
+
+def validate_visual(visual, prefix=""):
+    try:
+        return _validate_visual(visual, prefix)
+    except (KeyError, TypeError, AttributeError, OverflowError) as error:
+        raise ValueError(f"Malformed visual: {error}") from error

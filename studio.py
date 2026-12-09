@@ -29,7 +29,7 @@ DEMO = {"title": "The office robot", "scenes": [
     {"speaker": "robot", "action": "jump", "line": "Great news. I deleted that too."}]}
 
 
-def validate(story):
+def _validate(story):
     if (not isinstance(story, dict) or not {"title", "scenes"} <= story.keys()
             or story.keys() - {"title", "scenes", "style", "premise", "direction"}):
         raise ValueError("Invalid story fields")
@@ -65,6 +65,13 @@ def validate(story):
         raise ValueError("The monarch storyboard requires the eight life stages in order with one narrator")
     return story
 
+
+
+def validate(story):
+    try:
+        return _validate(story)
+    except (KeyError, TypeError, AttributeError, OverflowError) as error:
+        raise ValueError(f"Malformed storyboard: {error}") from error
 
 
 def compile_html(story, durations, audio):
@@ -228,7 +235,8 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
         try:
             published = json.loads(publication.read_text())
             backend = json.loads((path / "speech/voice-backend.json").read_text())
-            if (published["sha256"] == digest(video) and published["renderer"] == renderer
+            if ((story.get("style") != "generated" or (path / "review-board.jpg").is_file())
+                    and published["sha256"] == digest(video) and published["renderer"] == renderer
                     and published.get("composition_revision") == revision
                     and any(all(backend.get(key) == voice[key] for key in ("engine", "size", "device"))
                             for voice in voice_candidates(speech))):

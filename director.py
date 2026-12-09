@@ -4,6 +4,7 @@ import base64
 import json
 from pathlib import Path
 import time
+import os
 
 from creative import TEXT, array, choose_model, fields, request_json, unload, write_json
 
@@ -41,71 +42,111 @@ def fit_scene_times(plan, duration):
                               for index, scene in enumerate(scenes)]}
 
 
-def make_plan(model, topic, duration, directory, feedback=None):
+def voice_size():
+    from hardware import probe
+    hw = probe()
+    free = max((gpu["free_gib"] for gpu in hw["gpus"]), default=0)
+    requested = os.environ.get("STUDIO_QWEN_SIZE", "auto")
+    candidates = ("1.7B", "0.6B") if requested == "auto" else (requested,)
+    for size in candidates:
+        if size in ("1.7B", "0.6B") and free >= {"1.7B": 6, "0.6B": 3.5}[size]:
+            return size
+    raise RuntimeError("No requested Qwen speech profile fits the GPU")
+
+
+def make_plan(model, topic, duration, directory, feedback=None, scene_model=None):
     from generated_art import validate_direction, validate_visual
     directory.mkdir(parents=True, exist_ok=True)
-    evidence = {"model": model, "topic": topic, "target_seconds": duration, "calls": {}}
+    scene_model = scene_model or model
+    size = voice_size()
+    configuration = {"model": model, "scene_model": scene_model, "topic": topic,
+                     "duration": duration, "feedback": feedback, "voice_size": size,
+                     "contract": 2}
+    request = directory / "request.json"
+    if request.exists() and json.loads(request.read_text()) != configuration:
+        raise ValueError("Checkpoint configuration differs; use a new directory")
+    write_json(request, configuration)
+    evidence_path = directory / "inference.json"
+    evidence = json.loads(evidence_path.read_text()) if evidence_path.exists() else {"calls": {}}
+    evidence.update(configuration)
+    evidence["unloaded"] = False
+    active = None
+
+    def call(tag, prompt, schema, key, max_tokens):
+        nonlocal active
+        if active and active != tag:
+            unload(active)
+            active = None
+        active = tag
+        value, metrics = request_json(tag, prompt, schema, max_tokens=max_tokens)
+        evidence["calls"][key] = metrics
+        write_json(evidence_path, evidence)
+        return value
+
     guidance = f"Fix these issues from the previous local review: {json.dumps(feedback)}." if feedback else ""
     try:
-        retry_reason = ""
-        for attempt in range(1, 4):
-            prompt = (
-                f"You are the only creative decision-maker for a {duration}-second vertical animated video. "
-                f"The complete user brief is {json.dumps(topic)}. {guidance} {retry_reason} "
-                "Decide the format, facts, tone, timing, layout, palette, narrator, music, and all scenes yourself. "
-                "Create a clear arc. Assign each scene a desired hold in whole seconds. "
-                "The renderer scales the holds proportionally to fit the requested duration. "
-                "Use complete, informative spoken sentences, about one to one and a half words per second, "
-                "with room for pauses. Keep each spoken line under 100 characters. "
-                "For each scene describe a specific composition and how it should move with a clear subject. "
-                "Palette fields are literal RRGGBB hex values such as #345ABC, with no prose. "
-                "Music bpm range is 45–160, MIDI notes 36–84, gain 0–0.12. "
-                "Use one of the listed Qwen voices. The 1.7B option supports delivery instructions. "
-                "You are writing production instructions, so art_direction must describe visible objects and animation."
-            )
-            plan, metrics = request_json(model, prompt, PLAN, max_tokens=1900)
-            evidence["calls"][f"plan_{attempt}"] = metrics
-            write_json(directory / f"plan-{attempt}.json", plan)
-            try:
-                plan = fit_scene_times(plan, duration)
-                validate_direction(plan, duration)
-                break
-            except ValueError as error:
-                retry_reason = f"The last plan failed validation: {error}. Give a corrected plan."
+        accepted = directory / "plan-accepted.json"
+        if accepted.is_file():
+            plan = json.loads(accepted.read_text())
+            validate_direction(plan, duration)
         else:
-            raise RuntimeError(retry_reason)
+            retry_reason = ""
+            for attempt in range(1, 4):
+                prompt = (
+                    f"Create a {duration}-second vertical animated video. Brief: {json.dumps(topic)}. "
+                    f"{guidance} {retry_reason} Decide facts, tone, timing, layout, palette, narrator, music and scenes. "
+                    "Create a clear arc. Assign holds in whole seconds; renderer scales holds to fit. "
+                    "Use complete sentences, 1–1.5 words per second, under 100 characters per line. "
+                    "Describe concrete objects and movements per scene. Palette uses six-digit hex. "
+                    f"Use voice_size {size}; the hardware has already selected it. "
+                    "Music bpm 45–160, MIDI notes 36–84, gain 0–0.12."
+                )
+                try:
+                    plan = call(model, prompt, PLAN, f"plan_{time.time_ns()}", 1900)
+                    write_json(directory / f"plan-attempt-{time.time_ns()}.json", plan)
+                    plan["voice_size"] = size
+                    plan = fit_scene_times(plan, duration)
+                    validate_direction(plan, duration)
+                    write_json(accepted, plan)
+                    break
+                except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                    retry_reason = f"Last plan rejected: {exc}. Correct it."
+            else:
+                raise RuntimeError(retry_reason)
 
         scenes = []
         continuity = ""
         for index, scene in enumerate(plan["scenes"]):
-            error = ""
-            for attempt in range(1, 4):
-                prompt = (
-                    f"Create one original vector scene for {json.dumps(topic)}. "
-                    f"Scene {index + 1} of {len(plan['scenes'])}, identified by {json.dumps(scene['label'])}. "
-                    f"Narration: {json.dumps(scene['line'])}. Direction: {json.dumps(scene['art_direction'])}. "
-                    f"Project palette: {plan['background']}, {plan['accent']}, {plan['text_color']}. "
-                    f"Continuity from previous scene: {continuity}. {error} "
-                    "Return valid SVG markup rooted in svg with viewBox='0 0 600 850'. "
-                    "Fill the frame with a detailed illustration. Draw the literal subject yourself with paths and shapes, "
-                    "layer foreground and background, and design a strong silhouette. No captions or headings inside SVG. "
-                    "Use rect, circle, ellipse, path, polygon, polyline, line, g, linearGradient, radialGradient, stop and defs. "
-                    "Use double-quoted XML attributes, unique simple IDs and only internal url(#id) paint references. "
-                    "No scripts, CSS, external resources or use elements. Make at least one substantive subject move, "
-                    "and attach each motion to the ID of an existing SVG group or shape. Units are SVG pixels, degrees, "
-                    "or a scale/opacity factor. Sway means oscillate once, pulse repeats, once moves across the shot. "
-                    "Compose a full shot, not a diagram placeholder."
-                )
-                try:
-                    visual, metrics = request_json(model, prompt, ART, max_tokens=2800)
-                    evidence["calls"][f"scene_{index}_{attempt}"] = metrics
-                    write_json(directory / f"scene-{index + 1:02d}-{attempt}.json", visual)
-                    validate_visual(visual)
-                    break
-                except ValueError as exc:
-                    error = f"The prior output was rejected: {exc}. Return a complete corrected visualization."
+            checkpoint = directory / f"scene-{index+1:02d}-accepted.json"
+            if checkpoint.is_file():
+                visual = json.loads(checkpoint.read_text())
+                validate_visual(visual)
             else:
-                raise RuntimeError(f"Scene {index + 1} did not compile. {error}")
+                error = ""
+                for attempt in range(1, 4):
+                    prompt = (
+                        f"Create one original vector scene for {json.dumps(topic)}. "
+                        f"Shot {index+1}/{len(plan['scenes'])}: {json.dumps(scene['label'])}. "
+                        f"Narration: {json.dumps(scene['line'])}. Direction: {json.dumps(scene['art_direction'])}. "
+                        f"Palette: {plan['background']}, {plan['accent']}, {plan['text_color']}. "
+                        f"Continuity: {continuity}. {error} "
+                        "Return static SVG rooted in svg with viewBox='0 0 600 850'. "
+                        "Draw the literal subject using rect, circle, ellipse, path, polygon, polyline, line, g, "
+                        "linearGradient, radialGradient, stop and defs. No animate, animateTransform, use, xlink, "
+                        "scripts, CSS, external resources or text. Give moving shapes simple unique IDs. "
+                        "Use only internal url(#id) paint references. Motion belongs exclusively in the motions JSON array. "
+                        "Use one to five motions targeting actual IDs, with property x, y, rotate, scale or opacity."
+                    )
+                    try:
+                        visual = call(scene_model, prompt, ART, f"scene_{index}_{time.time_ns()}", 2800)
+                        write_json(directory / f"scene-{index+1:02d}-attempt-{time.time_ns()}.json", visual)
+                        validate_visual(visual)
+                        write_json(checkpoint, visual)
+                        break
+                    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                        error = f"Previous output rejected: {exc}. Return a complete corrected visualization."
+                else:
+                    raise RuntimeError(f"Scene {index+1} did not compile. {error}")
             scenes.append({"speaker": "human", "action": "talk", **scene, "visual": visual})
             continuity = scene["art_direction"]
         story = {"title": plan["title"], "premise": plan["premise"], "style": "generated",
@@ -114,29 +155,50 @@ def make_plan(model, topic, duration, directory, feedback=None):
         write_json(directory / "selected.json", story)
     finally:
         try:
-            unload(model)
+            if active:
+                unload(active)
             evidence["unloaded"] = True
         finally:
-            write_json(directory / "inference.json", evidence)
+            write_json(evidence_path, evidence)
     return directory / "selected.json"
+
+
+def technical_failures(report):
+    failures = []
+    if report.get("media", {}).get("decoded") is not True:
+        failures.append("Media decode not verified")
+    for gate in ("asr", "readability", "sync"):
+        if report.get(gate, {}).get("status") != "PASS":
+            failures.append(f"{gate} must PASS")
+    return failures
 
 
 def review(model, topic, episode):
     verification = json.loads((episode / "verification.json").read_text())
     story = json.loads((episode / "story.json").read_text())
+    failures = technical_failures(verification)
+    if failures:
+        verdict = {"ready": False, "reason": "Mandatory technical gates failed", "changes": failures}
+        write_json(episode / "director-review.json", {**verdict, "model": None})
+        return verdict
     frames = episode / "review-board.jpg"
     images = [base64.b64encode(frames.read_bytes()).decode()]
     prompt = (
         f"You are the local video reviewer. The entire brief is {json.dumps(topic)}. "
         f"Storyboard: {json.dumps([{k: s[k] for k in ('label', 'line', 'seconds')} for s in story['scenes']])}. "
         f"Technical and transcript checks: {json.dumps(verification)}. "
-        "The image is a chronological contact sheet of the actual rendered video. "
+        "The image is a chronological contact sheet with three samples per shot. "
+        "Static samples cannot establish motion smoothness, comic timing or voice quality; flag uncertainty. "
         "Assess that the rendered art illustrates the topic in order, is legible and matches the storyboard. "
         "Evaluate narration using the technical evidence. Decide whether this is suitable for the user to watch. "
         "Reject serious defects and describe only changes needed to meet the brief."
     )
     try:
-        verdict, metrics = request_json(model, prompt, REVIEW, max_tokens=380, images=images)
+        verdict, metrics = request_json(model, prompt, REVIEW, context=8192, max_tokens=380, images=images)
+        if (not isinstance(verdict, dict) or type(verdict.get("ready")) is not bool
+                or not isinstance(verdict.get("reason"), str) or not isinstance(verdict.get("changes"), list)
+                or not all(isinstance(item, str) for item in verdict["changes"])):
+            raise ValueError("Malformed reviewer verdict")
         write_json(episode / "director-review.json", {**verdict, "model": model, "metrics": metrics})
         return verdict
     finally:
@@ -149,14 +211,17 @@ def main():
     parser.add_argument("--topic", required=True)
     parser.add_argument("--duration", type=int, default=45, choices=range(15, 46), metavar="15–45")
     parser.add_argument("--model")
+    parser.add_argument("--scene-model")
     parser.add_argument("--directory", type=Path)
     parser.add_argument("--feedback", type=Path)
     args = parser.parse_args()
-    model = choose_model(args.model)
+    model = choose_model(args.model, context=8192 if args.stage == "review" else 4096,
+                         role="review" if args.stage == "review" else "writer")
     if args.stage == "plan":
         directory = args.directory or Path("output/creative") / f"local-director-{time.time_ns()}"
         feedback = json.loads(args.feedback.read_text()) if args.feedback else None
-        print(make_plan(model, args.topic, args.duration, directory, feedback), flush=True)
+        scene_model = choose_model(args.scene_model, role="scene")
+        print(make_plan(model, args.topic, args.duration, directory, feedback, scene_model), flush=True)
     else:
         if not args.directory:
             parser.error("review needs --directory")

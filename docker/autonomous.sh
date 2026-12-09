@@ -8,7 +8,9 @@ topic="${1:?Usage: docker/autonomous.sh 'topic' [seconds]}"
 duration="${2:-45}"
 project="${STUDIO_DIRECTOR_PROJECT:-studio-director-${UID}-$$}"
 workspace="${STUDIO_DIRECTOR_DIRECTORY:-output/creative/$project}"
-review_model="${STUDIO_REVIEW_MODEL:-qwen3.8:27b}"
+review_args=()
+if [[ -n "${STUDIO_REVIEW_MODEL:-}" ]]; then review_args=(--model "$STUDIO_REVIEW_MODEL"); fi
+export STUDIO_QWEN_SIZE="${STUDIO_QWEN_SIZE:-auto}"
 compose=(docker compose --project-name "$project" -f compose.gpu.yaml)
 trap '"${compose[@]}" down >&2' EXIT
 mkdir -p "$workspace" .cache
@@ -28,7 +30,7 @@ for attempt in 1 2; do
       --duration "$duration" --workers 2); then
     episode="${episode##*$'\n'}"
     if "${compose[@]}" run --rm -T writer python -u director.py review \
-        --topic "$topic" --duration "$duration" --directory "$episode" --model "$review_model"; then
+        --topic "$topic" --duration "$duration" --directory "$episode" "${review_args[@]}"; then
       printf 'Local reviewer approved: %s/short.mp4\n' "$episode"
       exit 0
     else
