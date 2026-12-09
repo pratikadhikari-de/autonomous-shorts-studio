@@ -28,3 +28,11 @@ LLM inference completes and sends an explicit Ollama unload request, then the sp
 
 ## Remaining
 Docker setup is pending; host preflight is implemented first. Lemo-Opuscar renderer/style/audio/ASR integration is not implemented yet; exclude image-generation styles. Full rendering, GPU compatibility, model quality, resource limits and automatic publishing remain unverified. Dry-run only. No live upload. 
+
+## Documentation
+
+Read [the documentation](docs/index.md) or serve it locally:
+
+    python -m pip install -r requirements-docs.txt
+    python -m mkdocs serve
+    python -m mkdocs build --strict

@@ -1,0 +1,16 @@
+site_name: Autonomous Shorts Studio
+site_description: Local code-based comedy production
+repo_url: https://github.com/pratikadhikari-de/autonomous-shorts-studio
+docs_dir: docs
+site_dir: site
+strict: true
+theme:
+  name: mkdocs
+nav:
+  - Overview: index.md
+  - Getting started: setup.md
+  - Architecture: architecture.md
+  - Hardware and models: hardware.md
+  - Upstream dependencies: upstreams.md
+  - Verification: verification.md
+  - Roadmap: roadmap.md
