@@ -68,3 +68,9 @@ These findings are recorded as open engineering issues, not claimed fixed.
 Run a full demo on a supported host, inspect the MP4 with ffprobe, listen to each backend and measure peak memory and unload behavior before accepting the model-selection policy.
 
 Automated CI has been added for unit tests, offline preparation and strict documentation build; its remote outcome must be checked before declaring it passed.
+
+## Corrective iteration — 9 December 2026
+
+Commits 7283a52 and d71e937 implement role-aware installed-model selection, Ollama service budget checks, vision capability checks, hardware-selected TTS size, validated per-scene checkpoints, malformed-response retries, mandatory technical gates and three frame samples per scene. GitHub Actions run 48316850155 completed successfully (offline tests, prepare-only compilation and strict MkDocs). These are regression checks, not a new successful autonomous video. The project remains no-go for unattended production until local inference and rendering acceptance passes.
+
+The visual reviewer still sees static samples, not video motion or audio. A raw SVG contract is retained; typed scene compilation is a separate experiment. Memory budgets and role rankings are estimates or hypotheses unless supported by task-specific benchmark results.

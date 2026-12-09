@@ -19,10 +19,8 @@ for attempt in 1 2; do
   directory="$workspace"
   if [[ "$attempt" != 1 ]]; then directory="$workspace/revision-$attempt"; fi
   board="$directory/selected.json"
-  if [[ ! -s "$board" ]]; then
     "${compose[@]}" run --rm -T writer python -u director.py plan \
       --topic "$topic" --duration "$duration" --directory "$directory" "${feedback[@]}"
-  fi
   "${compose[@]}" stop ollama >&2
   "${compose[@]}" run --rm -T speech python -u studio.py resume "$board" \
     --duration "$duration" --stage speech

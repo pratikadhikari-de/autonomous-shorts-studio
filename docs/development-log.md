@@ -63,3 +63,7 @@ Local evidence is preserved at `output/creative/local-director-butterfly-45/`, i
 - **Use a firm end-to-end gate.** Freeze the renderer and retry budget before a topic-only run. Require a playable clip with local-model-authored visuals and narration, independent media checks, and a recorded local visual-review decision based on rendered frames. Treat manual scene substitution or repair as a supervised test. Keep development paused if the agreed gate fails.
 
 These are design options and acceptance criteria for a future decision. The project remains stopped.
+
+## Corrective branch update
+
+The remote review fixes the software defects without changing any upstream pins. No new workstation trial has been performed. See [model evaluation](model-evaluation.md) for role-specific candidates and [verification](verification.md) for the regression evidence. The no-go decision is not overturned.

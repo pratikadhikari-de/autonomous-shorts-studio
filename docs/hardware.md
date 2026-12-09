@@ -41,3 +41,7 @@ python benchmark_voices.py kokoro qwen-small qwen-large qwen-design nano turbo
 ```
 
 The listening benchmark uses ten shared lines with randomized labels. Keep `answer-key.json` closed while judging naturalness, emotion, pronunciation, character consistency and comic timing. Each take records loading, inference, peak worker RAM, peak allocated VRAM and worker release. No subjective listening score has been assigned by the project owner.
+
+## Role-specific model policy
+
+The inference service memory limit is sized on the host before Docker startup; the HTTP client limit is not the LLM limit. Installed tags are checked against an estimated RAM budget, and reviewers must advertise vision. The writing baseline remains Qwen3 8B; larger scene and review candidates are hypotheses until evaluated. A local ranking file may override the candidate order only for matching installed model digests with at least ten successful trials. See [model evaluation](model-evaluation.md).

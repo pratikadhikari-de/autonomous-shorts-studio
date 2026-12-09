@@ -12,6 +12,7 @@ nav:
   - Docker GPU production: docker-gpu.md
   - Architecture: architecture.md
   - Hardware and models: hardware.md
+  - Model evaluation: model-evaluation.md
   - Development log: development-log.md
   - Upstream dependencies: upstreams.md
   - Verification: verification.md

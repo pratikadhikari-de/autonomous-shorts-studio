@@ -32,3 +32,13 @@ The final episode includes the MP4, storyboard, original animation composition, 
 ## Monarch facts
 
 The narration follows one monarch through an egg laid on milkweed, hatching, caterpillar growth and molting, the chrysalis, emergence, adult activity, egg laying and death. The scenes represent biological stages and do not imply that these events occur in 45 seconds. [U.S. Fish and Wildlife Service](https://www.fws.gov/species/monarch-danaus-plexippus) · [Monarch Joint Venture](https://monarchjointventure.org/monarch-biology/life-cycle/)
+
+## Corrected experimental autonomous workflow
+
+The shell preflight reserves 8 GiB of available host RAM and caps the Ollama service at 35 GiB. Set STUDIO_WRITER_MODEL, STUDIO_SCENE_MODEL or STUDIO_REVIEW_MODEL to override installed candidates explicitly. STUDIO_QWEN_SIZE=auto selects the speech size by available GPU memory before planning. Use a new directory for the changed checkpoint contract; subsequent attempts in that directory reuse the accepted plan and scenes. Old failed evidence remains unchanged.
+
+```bash
+STUDIO_DIRECTOR_DIRECTORY=output/creative/contract-v2-trial bash docker/autonomous.sh 'A funny robot loses its own instruction manual' 20
+```
+
+This is experimental, not a successful production acceptance. The technical gates reject partial ASR results as well as failed readability or synchronization.
