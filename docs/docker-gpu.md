@@ -1,6 +1,6 @@
 # Docker GPU production
 
-Production runs in Docker. The writer shares only Ollama's private loopback network. The speech and renderer containers have networking disabled. Cached model weights, pinned upstream renderer artifacts and the episode directory are mounted locally. No inference provider, image generator, publishing service or paid API is used.
+The supervised baseline ran in Docker. The [topic-only autonomous test](development-log.md) failed and development is stopped. The writer shares only Ollama's private loopback network. The speech and renderer containers have networking disabled. Cached model weights, pinned upstream renderer artifacts and the episode directory are mounted locally. No inference provider, image generator, publishing service or paid API is used.
 
 ## Prepare the images
 
@@ -19,7 +19,7 @@ docker build --network host --target renderer -f docker/studio.Dockerfile \
 
 The image build needs access to public package registries. Production requires the Ollama executable and matching libraries in the paths selected by `STUDIO_OLLAMA_BINARY` and `STUDIO_OLLAMA_LIBRARIES`. Their defaults are `/usr/local/bin/ollama` and `/usr/local/lib/ollama`. The process itself runs entirely inside the CUDA container. HyperFrames uses the pinned build in `third_party/hyperframes` and the local GSAP dependency. Acquire Qwen3-TTS CustomVoice 1.7B or 0.6B in the workspace Hugging Face cache at `.cache/huggingface` and place the Faster Whisper Base English checkpoint at `.cache/whisper-base.en` before using the offline profile.
 
-## Run the acceptance test
+## Reproduce the supervised baseline
 
 ```bash
 STUDIO_QWEN_SIZE=1.7B docker/produce.sh butterfly 45 qwen3:8b

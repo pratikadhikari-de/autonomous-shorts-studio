@@ -1,5 +1,7 @@
 # Verification
 
+**Project gate: no-go.** The topic-only test exhausted its three attempts at the first animated shot and ended before rendering. The supervised Docker demo passed the media checks recorded below. [Development log](development-log.md)
+
 ## Docker GPU model runs — 9 December 2026
 
 The host driver and NVML now match at `595.112.07`. Rootless Docker CDI exposes the RTX 4070 Laptop GPU. The writing tests ran in an Ollama container with external networking disabled. Each candidate completed two structured runs and unloaded.
@@ -13,7 +15,7 @@ The host driver and NVML now match at `595.112.07`. Rootless Docker CDI exposes 
 Raw benchmark reports are in `output/benchmarks/docker-gpu/`. The saved butterfly storyboard used all eight ordered stages, completed in 150.9 s including a 66.8 s model load, and confirmed model release. The offline Docker regression suite passed 13 tests, including exact frame budgeting and the monarch stage contract.
 
 
-## Monarch acceptance run
+## Supervised monarch Docker baseline
 
 Episode `output/14d6a44030a286b454e5/` contains the 45-second MP4, storyboard, original and fitted narration, soundtrack, SRT captions, screenshots and verification reports. Qwen3 8B wrote the eight-stage storyboard in the isolated writer container. Both CustomVoice checkpoints synthesized the same two lines on CUDA. The 0.6B model took 18.2 s and reserved 2.19 GiB at peak. The selected 1.7B model took 23.6 s and reserved 4.12 GiB. During full narration, the 1.7B worker took 77.9 s and reserved 4.13 GiB at peak.
 

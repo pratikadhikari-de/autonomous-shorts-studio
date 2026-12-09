@@ -2,7 +2,7 @@
 
 ## This workstation
 
-**GPU status after the reboot.** NVIDIA kernel driver and NVML now match at 595.112.07. Rootless Docker CDI sees the RTX 4070 Laptop GPU with 8,188 MiB of VRAM. See the [Docker GPU results](verification.md) for measured model offload. The table below records the earlier host baseline.
+**GPU status after the reboot.** NVIDIA kernel driver and NVML now match at 595.112.07. Rootless Docker CDI sees the RTX 4070 Laptop GPU with 8,188 MiB of VRAM. See the [development log](development-log.md) for the current hardware snapshot, GPU limits, measured model comparisons and selection rationale. The table below records the earlier host baseline.
 
 The machine-readable report is stored at `output/hardware-capabilities.json`. The workspace is on an ext4 NVMe volume. The host preflight measured 62.46 GiB total RAM, 19.42 GiB available at baseline, and 657.24 GiB free on the workspace volume. The 32 GiB swapfile already held about 19.7 GiB. Free RAM fluctuated with other host applications. The root filesystem had about 1 GiB free, so asset caches and renderer scratch use the workspace.
 

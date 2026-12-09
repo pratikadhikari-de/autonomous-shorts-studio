@@ -1,5 +1,7 @@
 # Roadmap
 
+**On hold.** The plans below describe earlier milestones. The latest go/no-go decision and conditions for any future evaluation are in the [development log](development-log.md).
+
 ## Local verification sequence
 
 The December 2026 checkout starts at `80bf877`. Six baseline unit tests and the offline storyboard demo passed on Ubuntu 22.04. Benchmarks start with existing Ollama models and one speech worker at a time. The NVIDIA kernel driver reports 595.99.02 while NVML reports 595.112, so CPU operation is the first acceptance target.
