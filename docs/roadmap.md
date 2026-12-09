@@ -1,23 +1,16 @@
 # Roadmap
 
-**Corrective experiments approved; unattended production remains no-go.** The plans below describe earlier milestones. The latest go/no-go decision and conditions for any future evaluation are in the [development log](development-log.md).
+The local-only experiment is stopped. The owner approved the API-first path to improve creative capability without loading large LLMs on the workstation.
 
-## Local verification sequence
+| Phase | Acceptance |
+| --- | --- |
+| A | Gateway startup, secure account onboarding and strict policy read-back |
+| B | Live eligible writer/scene/vision requests, actual provider and usage evidence |
+| C | Three-second scene smoke clips through both visual contracts; inspect actual quality |
+| D | Complete autonomous comedy episodes with Kokoro CPU, optional Qwen speech comparison |
+| E | Repeated production, checkpoint recovery and real quota-exhaustion tests |
+| F | Publishing authorization, channel verification and reconciliation (not approved yet) |
 
-The December 2026 checkout starts at `80bf877`. Six baseline unit tests and the offline storyboard demo passed on Ubuntu 22.04. Benchmarks start with existing Ollama models and one speech worker at a time. The NVIDIA kernel driver reports 595.99.02 while NVML reports 595.112, so CPU operation is the first acceptance target.
+The earlier local benchmark and six original upstreams remain preserved as evidence and optional components. Cloud model selection must be tested rather than assumed optimal. No new model downloads or paid fallback are required by the default route.
 
-1. Verify the pinned upstreams and test the smallest viable local speech and rendering stack using workspace storage for downloads and temporary files.
-2. Record structured story generation and explicit model unloading. Validate speech checkpoints and rendered media so interrupted runs can resume.
-3. Generate one dialogue comedy, one slapstick episode, and one absurd technology episode through the same pipeline. Decode each MP4 and inspect representative frames and dialogue.
-4. Compare remaining model candidates and document deployment and publishing gates from the evidence collected on this host.
-
-| Phase | Deliverable | Acceptance |
-| --- | --- | --- |
-| A | Verified baseline | Offline tests, host setup, real local demo MP4 |
-| B | Voice and hardware calibration | Compare voices, measure memory, latency and unloading; select best eligible engine |
-| C | Lemo-Opuscar integration | Reuse code-only styles, sound effects and ASR; three visually distinct comedy episodes |
-| D | Creative director | Diverse original concepts, review and semantic deduplication |
-| E | Docker and reliability | Host preflight before installation, isolated services, restart and resource limits |
-| F | YouTube and feedback | Explicit consent, channel verification, private upload, reconciliation, analytics |
-
-Prioritize measured acceptance over adding features. The initial studio must not claim automatic public posting or production-grade comedy until validated. The upstream packages remain unchanged.
+See [API-first guide](omniroute.md) and [verification](verification.md).

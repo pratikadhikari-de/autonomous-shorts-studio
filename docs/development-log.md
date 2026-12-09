@@ -73,3 +73,7 @@ The remote review fixes the software defects without changing any upstream pins.
 The owner approved the ten-scene comparison and required container-only application execution. The branch now builds all dependencies in Docker, uses an official pinned Ollama image rather than host binary/library mounts, isolates speech backends, retires the host installer and adds a bounded typed scene compiler alongside raw SVG. Benchmark inference and rendering run in distinct serial phases. Prior caches and failed evidence are retained. Offline container CI passed 25 tests at a04187ae; subsequent changes add further regression coverage. No new workstation benchmark or heavyweight GPU build has been executed by the remote reviewer. Production remains no-go pending local acceptance.
 
 Follow-up CI at c7a68c71 passed 26/26 offline tests and strict MkDocs in Docker (run 48319682155). All six upstream gitlinks and main are unchanged. GPU acceptance remains pending.
+
+## API-first corrective branch
+
+The owner supplied clean remote c462ce4 and approved stopping heavyweight local LLM execution. Added OmniRoute v3.8.55 as the seventh pinned submodule and an independent gateway service with Redis, strict free policy checks, role-specific routes, structured JSON validation and a CPU-only default media path. Original local models, evidence, and six upstream pins are retained. The API adapter and mocked tests are implemented; account onboarding, real free inference, vision review and complete production still require workstation validation.

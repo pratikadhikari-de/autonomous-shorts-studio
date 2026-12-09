@@ -1,4 +1,6 @@
-# Docker-only production
+# Optional offline GPU production
+
+**Historical / opt-in only.** The default workflow is now [OmniRoute API-first](omniroute.md). Local testing is stopped. To deliberately use the old autonomous wrapper, prefix its command with STUDIO_INFERENCE_BACKEND=ollama. Do not invoke the local benchmark as part of API setup.
 
 This supersedes the earlier host-dependent Docker profile. The approved experiment uses a container-owned build of the six pinned upstreams and a serial pipeline. The earlier supervised video and failed autonomous run remain historical evidence in the [development log](development-log.md).
 

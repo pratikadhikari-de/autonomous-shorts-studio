@@ -1,15 +1,19 @@
 # Upstream dependencies
 
-The parent Git tree pins all six repositories. Verify the checkout with `git submodule status --recursive` and inspect tracked changes with `git diff --submodule`.
+The parent Git tree pins seven repositories. Verify the checkout with `git submodule status --recursive` and inspect tracked changes with `git diff --submodule`.
 
 | Upstream | Pin | License and integration |
 | --- | --- | --- |
 | [HyperFrames](https://github.com/heygen-com/hyperframes) | `8c3a2924c43177a44e3c64f43105db24b9f66cb1` | Apache-2.0. Builds CLI 0.10.28, production Chrome/FFmpeg adapter. |
-| [Shortube](https://github.com/alimaandev/shortube) | `6313f657995bd3b4ddf55a2ae688f9acabb27c16` | MIT. Reviewed uploader. Direct Ollama API supplies schema and unload controls for studio inference. |
+| [Shortube](https://github.com/alimaandev/shortube) | `6313f657995bd3b4ddf55a2ae688f9acabb27c16` | MIT. Reviewed uploader. Direct Ollama API supplies schema and unload controls in the optional offline profile. |
 | [Kokoro](https://github.com/hexgrad/kokoro) | `dfb907a02bba8152ca444717ca5d78747ccb4bec` | Apache-2.0. CPU TTS, two bundled English voice profiles. |
 | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) | `022e286b98fbec7e1e916cb940cdf532cd9f488e` | Apache-2.0. CustomVoice and VoiceDesign worker interfaces. |
 | [Chatterbox](https://github.com/resemble-ai/chatterbox) | `ab55923c27757c90cfcc407baa57dc25a7d25217` | MIT. Optional Turbo and Nano interfaces from the same package. |
 | [Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar) | `439b98af08b04400f8fd8a8dd19cd773c0c96532` | MIT core code. Reused sound synthesis, caption box checks, ASR and comparison renderer. |
+
+| [OmniRoute](https://github.com/cheaper-inference/OmniRoute) | `07315b10ac3293c54187b125a8041b097937bd19` | MIT. v3.8.55; API-first routing and quota management via published container. |
+
+The OmniRoute runtime uses its versioned image, not modifications to the pinned source. Redis provides its quota/cache sidecar. See [API-first guide](omniroute.md).
 
 ## Lemo toolkit
 

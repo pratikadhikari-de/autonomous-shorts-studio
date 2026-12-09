@@ -118,3 +118,17 @@ The GPU later reached P3, 1,350 MHz and 45 W during the same streamed benchmark.
 The original running shell was interrupted between generation and render when the wrapper was edited. The render stage was rerun from saved output without repeating inference or changing the model's art. The final pilot clip is `output/benchmarks/scenes/smoke-stream-20261209/qwen3_8b/svg/01/shot.mp4`, with three samples in `contact-sheet.jpg`.
 
 The streaming benchmark saves partial model output on interrupted requests. Build and benchmark results are recorded independently of the earlier supervised video.
+
+## API-first integration acceptance
+
+| Gate | Status |
+| --- | --- |
+| Branch parent c462ce4 and unchanged existing upstream pins | Checked via remote Git tree |
+| Strict gateway settings, allowed role routes, schema validation and no local fallback | Offline regression tests implemented |
+| Gateway release image and Redis startup | Pending local verification |
+| Authorized provider quota and actual model routing | Pending account setup |
+| Kokoro CPU synthesis and CPU renderer end-to-end | Pending new API profile verification |
+| Vision API review and complete autonomous video | Pending |
+| Publishing | Disabled |
+
+The preceding workstation evidence concerns the earlier offline implementation, not the new API-first path. New CI results must be recorded separately. No provider API has been called by the remote implementation. Follow [API-first guide](omniroute.md) for explicit onboarding and acceptance probes.

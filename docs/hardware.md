@@ -62,3 +62,7 @@ The inference service memory limit is sized on the host before Docker startup; t
 ## Container-only revision
 
 The host shell now performs only Docker and capacity preflight; model and media runtimes are baked into images. Existing model weights may be reused as data. The container hardware report is output/hardware-container.json and describes its own cgroup view, not a new independent measurement of the host. The historical benchmark numbers above are unchanged. See [Docker production](docker-gpu.md) for current commands.
+
+## API-first resource policy
+
+Local LLM fit no longer restricts the default creative intelligence. The gateway is capped at 2 GiB and the writer at 1 GiB, with serial media workers sized by the API preflight. These are configured caps, not measured usage. Kokoro 82M and CPU rendering avoid CUDA and heavyweight speech images by default; optional Qwen3-TTS needs a compatible GPU. See [API-first guide](omniroute.md).

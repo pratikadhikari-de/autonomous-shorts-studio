@@ -1,30 +1,25 @@
 # Getting started
 
-The host installer has been retired. Use the [Docker-only operator guide](docker-gpu.md). The earlier host measurements in [hardware](hardware.md) and the [development log](development-log.md) are historical evidence, not setup instructions.
+The default is [API-first production](omniroute.md): the studio delegates intelligence to OmniRoute and uses lightweight local Docker workers for media. No host Python, Node.js, Ollama or CUDA setup is required for the default CPU path.
 
-## Prerequisites
-
-Linux, Git, Bash and basic system utilities, Docker Engine with Compose (including include and CDI support), and a working NVIDIA driver/container GPU setup. Keep Docker storage and model caches on disks with adequate free space. Do not delete the previous host model cache or environments during migration.
+Set gateway secrets in .env using the API-first guide, then run:
 
 ```bash
-bash docker/bootstrap.sh
-bash docker/acquire.sh qwen3:8b qwen3.8:27b qwen3-coder:30b
-bash docker/benchmark-scenes.sh
+bash docker/api-bootstrap.sh
+# Configure authorized free provider accounts and strict policy.
+bash docker/api-acquire.sh
+docker compose run --rm -T api-writer python -m omniroute_client --probe
+bash docker/autonomous.sh 'A funny robot loses its own instruction manual' 20
 ```
 
-All Python commands below run inside Docker:
+For offline GPU operation, see the [historical Docker workflow](docker-gpu.md). Do not automatically resume the earlier local-only experiment.
+
+## Tests and documentation
 
 ```bash
 docker compose run --rm -T tools
-docker compose run --rm -T tools python studio.py demo --prepare-only
 docker compose run --rm -T tools python -m mkdocs build --strict -d /studio/output/site
 docker compose up -d docs
 ```
 
-Open http://localhost:8000 for MkDocs. Stop it with `docker compose stop docs`. Rebuild the tools image to see documentation changes.
-
-Only the documentation port is published. Stop production wrappers with Ctrl+C; their cleanup stops their own Compose project. Never use `docker system prune` or remove existing model caches without reviewing the impact.
-
-## Status
-
-The workstation has built the Docker tools, renderer and Qwen speech images. Hardware access and model quality have separate checks in the [verification matrix](verification.md).
+Open http://localhost:8000 for MkDocs. Stop it with docker compose stop docs. The gateway is at http://localhost:20128. Both ports bind only to localhost. Do not delete previous host models, caches or Docker volumes without explicit approval.

@@ -1,14 +1,17 @@
 # Autonomous Shorts Studio
 
-A local, code-rendered 2D production pipeline. Docker is the supported runtime and build environment; no host Python, Node.js, Bun, Ollama or FFmpeg installation is required. All six upstream repositories remain pinned as Git submodules. Publishing is disabled.
+API-first creative intelligence with local, code-rendered 2D production. OmniRoute selects eligible free API models for ideas, storyboards, scene generation and vision review. Lightweight Docker workers synthesize speech, render and verify videos. No local LLM is required by default. Publishing remains disabled.
 
 ```bash
-git submodule update --init --recursive
-bash docker/bootstrap.sh
-bash docker/acquire.sh qwen3:8b qwen3.8:27b qwen3-coder:30b
-bash docker/benchmark-scenes.sh
+test -e .env || (umask 077; cp .env.example .env)
+# Fill in gateway secrets in .env (see guide), then:
+bash docker/api-bootstrap.sh
+# Configure authorized provider accounts and strict routing in the gateway UI.
+bash docker/api-acquire.sh
+docker compose run --rm -T api-writer python -m omniroute_client
+bash docker/autonomous.sh 'A funny robot loses its own instruction manual' 20
 ```
 
-If you already have model weights, see the [Docker migration and operator guide](docs/docker-gpu.md) before downloading duplicates. Build again after source changes; production containers use the code baked into their images. See [model evaluation](docs/model-evaluation.md) and [verification](docs/verification.md).
+Read the [API-first operator guide](docs/omniroute.md) before calling a model. Free-tier access is conditional; the studio refuses to proceed when strict policy or eligible capacity is missing. Provider API keys are configured in OmniRoute, not in this repository. No paid fallback or automatic local LLM fallback.
 
-The [verification matrix](docs/verification.md) records workstation Docker builds, GPU tests, benchmark progress and the remaining acceptance gates.
+The earlier [offline GPU workflow](docs/docker-gpu.md) is preserved as an explicit opt-in. The local-only experiment is stopped; do not resume its long-running benchmark automatically. See [verification](docs/verification.md) for historical results and the new acceptance gates.

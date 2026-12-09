@@ -1,19 +1,19 @@
 # Autonomous Shorts Studio
 
-A local 2D production pipeline for narrated nature shorts and procedural comedy. A local language model writes the storyboard, a speech model delivers the narration, and the renderer animates vector artwork from the repository.
+API-first creative intelligence and local code-rendered 2D video production. OmniRoute selects eligible free models for story writing, scene generation and vision review. Docker speech and renderer workers consume validated outputs and retain production evidence.
 
-The Docker GPU profile uses offline model weights, keeps its production stages isolated, and saves an independently verified video package for review.
-
-**Status:** Corrective development approved. Container-only execution and the comparative benchmark are implemented; unattended production is still no-go. The supervised Docker demo and the failed autonomous run are documented separately. [Development log](development-log.md)
+**Status:** API-first pivot implemented. The earlier local-only experiment is stopped. The new gateway and complete API-directed video have not yet been verified on the workstation. Publishing remains disabled.
 
 ## Start here
 
-- [Docker GPU production](docker-gpu.md) covers migration, image builds and the approved benchmark.
-- [Getting started](setup.md) covers the Docker-only setup.
+- [API-first operator guide](omniroute.md): setup, provider accounts, strict free routing and usage.
+- [Getting started](setup.md): commands for the default Docker workflow.
+- [Offline GPU profile](docker-gpu.md): preserved optional local operation.
 - [Architecture](architecture.md): data and execution flow.
-- [Hardware and models](hardware.md): resource selection and limits.
-- [Upstream dependencies](upstreams.md): pinned repositories and integration status.
+- [Hardware and models](hardware.md): historical hardware evidence.
+- [Model evaluation](model-evaluation.md): experiment evidence and next evaluation.
+- [Upstream dependencies](upstreams.md): seven pinned repositories.
 - [Verification](verification.md): tests and acceptance evidence.
-- [Roadmap](roadmap.md): next engineering milestones.
+- [Roadmap](roadmap.md): current priorities.
 
-No live publishing is enabled. Output is local and intended for review.
+Output is local and intended for review.

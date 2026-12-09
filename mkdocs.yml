@@ -9,7 +9,8 @@ theme:
 nav:
   - Overview: index.md
   - Getting started: setup.md
-  - Docker-only production: docker-gpu.md
+  - API-first production: omniroute.md
+  - Offline GPU production: docker-gpu.md
   - Architecture: architecture.md
   - Hardware and models: hardware.md
   - Model evaluation: model-evaluation.md
