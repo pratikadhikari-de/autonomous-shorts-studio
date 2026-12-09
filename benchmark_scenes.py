@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 from benchmark_llm import runner_rss
@@ -42,11 +43,24 @@ FPS = 12
 SECONDS = 3
 
 
-def sample_call(model, prompt, schema, seed):
+def gpu_used_mib():
+    try:
+        rows = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+            text=True, timeout=3).splitlines()
+        return [int(row) for row in rows]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def sample_call(model, prompt, schema, seed, response_path, measurements):
     start = time.monotonic()
     vram = allocated = rss = 0
+    gpu_peak = gpu_used_mib()
+    measurements["device_vram_before_mib"] = gpu_peak or None
     with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(request_json, model, prompt, schema, CONTEXT, seed, TOKENS)
+        future = pool.submit(request_json, model, prompt, schema, CONTEXT, seed, TOKENS,
+                             record_response=lambda response: write_json(response_path, response))
         while not future.done():
             try:
                 for item in api("ps")["models"]:
@@ -56,19 +70,32 @@ def sample_call(model, prompt, schema, seed):
                 rss = max(rss, runner_rss())
             except (OSError, RuntimeError, ValueError):
                 pass
+            gpu = gpu_used_mib()
+            if gpu:
+                gpu_peak = list(map(max, zip(gpu_peak, gpu))) if gpu_peak else gpu
             time.sleep(.8)
-        data, metrics = future.result()
-    return data, {"wall_seconds":round(time.monotonic()-start,3),
-                  "sampled_ollama_vram_bytes":max(vram, metrics.get("gpu_bytes",0)),
-                  "sampled_ollama_allocation_bytes":max(allocated,metrics.get("model_bytes",0)),
-                  "sampled_runner_rss_mib":round(rss,1) if rss else None, "ollama":metrics}
+        measurements.update(wall_seconds=round(time.monotonic()-start, 3),
+                            sampled_runner_rss_mib=round(rss, 1) if rss else None,
+                            sampled_device_peak_vram_mib=gpu_peak or None)
+        try:
+            data, metrics = future.result()
+            measurements["ollama"] = metrics
+            return data
+        finally:
+            metrics = measurements.get("ollama", {})
+            vram = max(vram, metrics.get("gpu_bytes", 0))
+            allocated = max(allocated, metrics.get("model_bytes", 0))
+            measurements.update(sampled_ollama_vram_bytes=vram,
+                                sampled_ollama_allocation_bytes=allocated,
+                                ollama_allocation_gpu_percent=round(100*vram/allocated, 1) if allocated else None)
 
 
-def generate(root, models):
+def generate(root, models, briefs=BRIEFS):
     root.mkdir(parents=True, exist_ok=True)
     tags = {row["name"]:row for row in api("tags")["models"]}
     settings = {"models":models,"digests":{tag:tags.get(tag,{}).get("digest") for tag in models},
-                "briefs":BRIEFS,"context":CONTEXT,"tokens":TOKENS,"attempts":RETRIES}
+                "briefs":briefs,"context":CONTEXT,"tokens":TOKENS,"attempts":RETRIES,
+                "ollama_version":api("version")["version"], "fps":FPS, "seconds":SECONDS}
     config = root/"experiment.json"
     if config.exists() and json.loads(config.read_text()) != json.loads(json.dumps(settings)):
         raise ValueError("Benchmark configuration changed; use a new directory")
@@ -83,44 +110,65 @@ def generate(root, models):
         except (OSError,RuntimeError,ValueError) as error:
             write_json(folder/"model.json",{"model":model,"status":"BLOCKED","reason":str(error)})
             continue
-        write_json(folder/"model.json",{"model":model,"digest":tags[model].get("digest"),"status":"ELIGIBLE"})
+        model_report = {"model":model, "digest":tags[model].get("digest"), "status":"ELIGIBLE",
+                        "details":api("show", {"model":model}).get("details", {})}
+        write_json(folder/"model.json", model_report)
         try:
             for contract in ("svg","typed"):
-                for i, brief in enumerate(BRIEFS,1):
+                schema = TYPED if contract == "typed" else ART
+                for i, brief in enumerate(briefs,1):
                     trial = folder/contract/f"{i:02d}"
                     trial.mkdir(parents=True,exist_ok=True)
                     report = trial/"result.json"
                     if report.exists():
                         continue
-                    attempts = []
-                    feedback = ""
-                    for attempt in range(1,RETRIES+1):
+                    recorded = trial/"attempts.json"
+                    attempts = json.loads(recorded.read_text()) if recorded.exists() else []
+                    for attempt in range(len(attempts)+1,RETRIES+1):
+                        if attempts and attempts[-1]["status"] == "VALID":
+                            break
+                        feedback = ("Previous response rejected: " + attempts[-1]["reason"]
+                                    + ". Return a complete corrected result.") if attempts else ""
                         prompt = (f"Illustrate a three-second vertical comedy shot: {brief}. "
                                   "Use a specific foreground subject and environment; no words inside the picture. "
                                   "Animate a meaningful subject, not just the background. "
                                   + (GUIDANCE if contract=="typed" else SVG_GUIDANCE) + " " + feedback)
                         start = time.monotonic()
                         metrics = {}
+                        evidence = trial / f"attempt-{attempt}-{time.time_ns()}"
+                        evidence.mkdir()
+                        seed = i*100+attempt
+                        write_json(evidence/"request.json", {"prompt":prompt, "schema":schema, "seed":seed})
                         try:
-                            data, metrics = sample_call(model,prompt,TYPED if contract=="typed" else ART,i*100+attempt)
-                            write_json(trial/f"attempt-{attempt}.json",data)
+                            data = sample_call(model,prompt,schema,seed,evidence/"response.json",metrics)
                             visual = compile_scene(data) if contract=="typed" else data
                             validate_visual(visual)
                             write_json(trial/"visual.json",visual)
-                            attempts.append({"attempt":attempt,"status":"VALID",**metrics})
+                            attempts.append({"attempt":attempt,"status":"VALID","evidence":evidence.name,**metrics})
                             break
                         except (OSError,RuntimeError,ValueError,TypeError,KeyError,AttributeError) as error:
-                            feedback = f"Previous response rejected: {error}. Return a complete corrected result."
                             attempts.append({"attempt":attempt,"status":"REJECTED","reason":str(error),
+                                             "evidence":evidence.name,
                                              "wall_seconds":round(time.monotonic()-start,3), **metrics})
                         finally:
-                            write_json(trial/"attempts.json",attempts)
+                            write_json(recorded,attempts)
                     status = "VALID" if attempts[-1]["status"]=="VALID" else "FAIL"
                     write_json(report,{"model":model,"digest":tags[model].get("digest"),"contract":contract,
+                                       "quantization":model_report["details"].get("quantization_level"),
                                        "brief":brief,"generation":status,"attempts":attempts,"render":"PENDING"})
                     print(model,contract,i,status,flush=True)
         finally:
-            unload(model)
+            started = time.monotonic()
+            try:
+                unload(model)
+                model_report.update(unload="PASS", runner_rss_after_mib=runner_rss(),
+                                    device_vram_after_mib=gpu_used_mib() or None)
+            except (OSError, RuntimeError, ValueError) as error:
+                model_report.update(unload="FAIL", unload_error=str(error))
+                raise
+            finally:
+                model_report["unload_seconds"] = round(time.monotonic() - started, 3)
+                write_json(folder/"model.json", model_report)
 
 
 def inspect_video(video, folder):
@@ -143,6 +191,9 @@ def inspect_video(video, folder):
     for i, t in enumerate((.3,1.5,2.7),1):
         run_job(["ffmpeg","-nostdin","-y","-v","error","-ss",str(t),"-i",str(video),"-frames:v","1",
                  "-threads","1",str(folder/f"frame-{i}.png")],folder/f"frame-{i}.log",timeout=30)
+    run_job([sys.executable, str(LEMO/"core/render/sheet.py"), str(folder/"contact-sheet.jpg"),
+             *(str(folder/f"frame-{i}.png") for i in range(1,4)), "--cols", "3", "--w", "260"],
+            folder/"contact-sheet.log", timeout=30)
     return {"frames":FPS*SECONDS,"contrast":contrast,"sampled_luma_motion":round(movement,3)}
 
 
@@ -200,9 +251,10 @@ if __name__=="__main__":
     p.add_argument("stage",choices=["generate","render","summarize"])
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--models",nargs="+",default=["qwen3:8b","qwen3.8:27b","qwen3-coder:30b"])
+    p.add_argument("--briefs",type=int,choices=range(1,len(BRIEFS)+1),default=len(BRIEFS))
     a=p.parse_args()
     if a.stage=="generate":
-        generate(a.output,a.models)
+        generate(a.output,a.models,BRIEFS[:a.briefs])
     elif a.stage=="render":
         render(a.output)
     else:

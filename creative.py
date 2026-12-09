@@ -77,7 +77,8 @@ def choose_model(preferred=None, context=4096, role="writer"):
                 Path(os.environ.get("STUDIO_MODEL_RANKING", "output/benchmarks/model-policy.json")))
 
 
-def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000, images=None):
+def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000, images=None,
+                 *, record_response=None):
     require_gpu = os.environ.get("STUDIO_REQUIRE_GPU") == "1"
     options = {"num_ctx": context, "num_thread": 8 if require_gpu else 6, "num_predict": max_tokens}
     if not require_gpu:
@@ -91,6 +92,8 @@ def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000
     if "thinking" in api("show", {"model": model}).get("capabilities", []):
         settings["think"] = False
     response = api("generate", settings, timeout=480)
+    if record_response:
+        record_response(response)
     result = json.loads(response["response"])
     metrics = {key: value for key, value in response.items()
                if key.endswith("_duration") or key.endswith("_count") or key == "done_reason"}
