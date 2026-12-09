@@ -2,7 +2,20 @@
 
 ## This workstation
 
-**GPU status after the reboot.** NVIDIA kernel driver and NVML now match at 595.112.07. Rootless Docker CDI sees the RTX 4070 Laptop GPU with 8,188 MiB of VRAM. See the [development log](development-log.md) for the current hardware snapshot, GPU limits, measured model comparisons and selection rationale. The table below records the earlier host baseline.
+| Component | 9 December 2026 Docker migration preflight |
+| --- | --- |
+| Host | Ubuntu 22.04.5 LTS, x86-64, Intel Core i7-13650HX, 14 physical cores, 20 threads |
+| System memory | 62.46 GiB total, about 47 GiB available before the builds, 31 GiB swap with about 1 MiB used |
+| GPU | RTX 4070 Laptop GPU, NVIDIA driver 595.112.07, 8,188 MiB total and 7,794 MiB free before inference. The offline hardware container independently reported the device through CDI. |
+| Docker | Rootless Docker 29.10.0, cgroups v2, overlayfs. The daemon reports no CPU quota or cpuset support. |
+| Root filesystem | NVMe ext4 with about 51 GiB free before the builds. Docker uses `/home/pratik/.local/share/docker` on this filesystem. |
+| Workspace filesystem | Separate NVMe ext4, about 612 GiB free. Persistent data and scratch stay here. |
+| Existing weights | 44 GiB of Ollama blobs and manifests on the workspace SSD, 7.6 GiB in the Hugging Face cache, and about 605 MiB in the separate Whisper Base and Small directories. |
+| Existing Docker storage | The daemon reported 127.5 GB of images, 3.559 GB of containers, 32.07 GB of volumes and 30.35 GB of build cache. These categories may share layers. |
+
+The current capture is under `output/local-verification-20261209/`. The machine-readable Docker configuration is `docker-storage.json`, with host and model-cache inventories beside it. `output/hardware-container.json` records the hardware and resource limits visible inside the container.
+
+## Earlier host baseline
 
 The machine-readable report is stored at `output/hardware-capabilities.json`. The workspace is on an ext4 NVMe volume. The host preflight measured 62.46 GiB total RAM, 19.42 GiB available at baseline, and 657.24 GiB free on the workspace volume. The 32 GiB swapfile already held about 19.7 GiB. Free RAM fluctuated with other host applications. The root filesystem had about 1 GiB free, so asset caches and renderer scratch use the workspace.
 

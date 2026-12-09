@@ -91,3 +91,16 @@ Remote GitHub Actions run [48318911465](https://github.com/pratikadhikari-de/aut
 Do not treat the earlier GPU video evidence as validation of the revised Docker images. The approved experiment is intended to identify the best model and scene interface, not to assume one. No upstream source modifications were made.
 
 **Follow-up CI evidence:** [run 48319682155](https://github.com/pratikadhikari-de/autonomous-shorts-studio/actions/runs/48319682155) at c7a68c71 passed 26/26 unit tests, both Compose configuration checks, shell syntax, tools image build, offline compilation and strict MkDocs. This verifies the container-only offline path. The CUDA image and benchmark gates above remain pending. The final evidence-only follow-up makes the bootstrap GPU query explicit; that command still needs the target GPU.
+
+## Workstation Docker verification
+
+The local integration preserves both Git histories and adopts the exact tree of remote commit `b55475869d058aa8bedede32410f1b2b57dac98d`. All six pinned submodules were present at those revisions. Evidence is under `output/local-verification-20261209/`.
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Pinned Ollama image and GPU access | PASS | Registry pull completed for the documented digest. `pinned-ollama-cdi.log` records 8,188 MiB total and 7,794 MiB available under NVIDIA CDI. |
+| Default build network | FAIL | `tools-build.log` records DNS failure resolving PyPI from a Docker build stage. The opt-in host build network resolved it. |
+| Offline tools, tests, and HTML preparation | PASS | `regression.log` records 26 tests and an offline storyboard compile. `regression-updated.log` records 27 tests including benchmark resume coverage. |
+| Strict MkDocs and local HTTP | PASS | Strict builds ran in the tools container. The docs service returned HTTP 200 on `127.0.0.1:8000` using the existing Docker bridge. The default Compose network failed because the daemon's address pools were exhausted. |
+
+Build and benchmark results are recorded independently of the earlier supervised video.

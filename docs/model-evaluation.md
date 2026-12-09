@@ -13,6 +13,10 @@ The local workstation has 62.46 GiB usable RAM and an RTX 4070 Laptop GPU with a
 
 Model capabilities and sizes are from upstream Ollama listings inspected 9 December 2026. A published coding benchmark is not proof of SVG or comedy quality. No additional weights are automatically downloaded.
 
+The cached Qwen3.8 27B is the first vision reviewer candidate. The Apache-2.0 model card documents image support, which must also be verified on the installed quantized Ollama digest. The cached Qwen3-Coder 30B is an Apache-2.0 code model suitable for the visual contract comparison. [Qwen3.8 model card](https://huggingface.co/Qwen/Qwen3.8-27B) · [Qwen3-Coder model card](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct)
+
+Gemma 4 E4B offers a smaller Apache-2.0 alternative if review fails on the cached Qwen. Ministral 3 14B Instruct offers a distinct Apache-2.0 family for comparative writing and review. Qwen4 35B-A3B has an Apache-2.0 multimodal release, with local quantization and runtime compatibility still unverified. Evaluate these only in response to a measured failure or resource constraint on the cached candidates. [Gemma model card](https://huggingface.co/google/gemma-4-E4B-it) · [Ministral model card](https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512) · [Qwen4 model card](https://huggingface.co/Qwen/Qwen4-35B-A3B)
+
 ## Acceptance experiment
 
 Run ten diverse scene briefs (characters, objects, physical reactions, environments) using each installed eligible candidate, same prompts, context and retry budget. Record schema validity, first-attempt success, rendered visual fidelity, repair rate, wall time, peak RAM/VRAM and confirmed unload. Compare a typed scene contract against raw SVG before changing the production renderer. Separately test vision on known-good and intentionally broken frame sets and use human listening to compare speech. The existing writing benchmark is too narrow to establish optimality.

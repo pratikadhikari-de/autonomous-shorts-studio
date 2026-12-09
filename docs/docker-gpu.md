@@ -14,6 +14,8 @@ The workstation previously had approximately 20 GiB on its root filesystem and m
 bash docker/bootstrap.sh
 ```
 
+If package installation reports a DNS resolution error on this rootless daemon, run `STUDIO_BUILD_NETWORK=host bash docker/bootstrap.sh`. This setting applies to image builds. For explicit online weight acquisition, use `STUDIO_ACQUIRE_NETWORK=host` if the existing bridge cannot resolve external hosts. Production still uses disabled networking or Ollama's private loopback. The docs service reuses Docker's existing bridge and publishes only to host loopback.
+
 This checks pins, pulls the official Ollama 0.40.13 image pinned by index digest, builds the tools, speech and renderer images, runs offline tests and strict MkDocs, checks a real CUDA tensor operation and attempts NVENC encoding. The renderer builds GSAP, the Lemo toolkit and HyperFrames from the checked-out upstream sources inside the image. No host executables, node_modules or virtual environments are mounted. Source is baked into images; rebuild after changes. Initial image and package acquisition require network access.
 
 ## 3. Acquire weights explicitly
@@ -34,6 +36,13 @@ bash docker/acquire.sh qwen3:8b qwen3.8:27b qwen3-coder:30b
 Acquisition containers may access the internet; production jobs cannot. The Ollama model directory is read-only during inference. Hugging Face weights persist in .cache/huggingface and outputs in output/. No generated videos, cache contents or reference voices belong in Git. Weight revisions and all transitive package wheels are not yet hash-locked.
 
 ## 4. Approved visual benchmark
+
+Smoke-test one brief through both contracts before running the production comparison:
+
+```bash
+STUDIO_BENCHMARK_BRIEFS=1 STUDIO_BENCHMARK_DIRECTORY=output/benchmarks/scenes/smoke \
+  bash docker/benchmark-scenes.sh qwen3:8b
+```
 
 ```bash
 bash docker/benchmark-scenes.sh
@@ -64,12 +73,12 @@ The director rejects incomplete technical gates (including PARTIAL ASR). Visual 
 docker compose build kokoro chatterbox
 docker compose run --rm -T acquire-kokoro
 docker compose run --rm -T acquire-chatterbox
-docker compose run --rm -T speech python benchmark_voices.py qwen-small qwen-large --device cuda --output output/benchmarks/voice-qwen
-docker compose run --rm -T kokoro python benchmark_voices.py kokoro --output output/benchmarks/voice-kokoro
-docker compose run --rm -T chatterbox python benchmark_voices.py turbo nano --device cuda --output output/benchmarks/voice-chatterbox
+docker compose run --rm -T speech python benchmark_voices.py qwen-small qwen-large --device cuda --output output/benchmarks/voices-docker
+docker compose run --rm -T kokoro python benchmark_voices.py kokoro --output output/benchmarks/voices-docker
+docker compose run --rm -T chatterbox python benchmark_voices.py turbo nano --device cuda --output output/benchmarks/voices-docker
 ```
 
-Run these one at a time, with Ollama stopped. Qwen VoiceDesign is optional: run acquire-speech with the command python fetch_models.py qwen-design before evaluating qwen-design. Optional images have not yet been built on the workstation. The current autonomous route uses Qwen CustomVoice; voice alternatives are benchmarkable, not yet automatically ranked across containers.
+Run these one at a time, with Ollama stopped. Use the same fresh output directory for each worker so every backend receives a stable random label. Keep the answer key and worker logs closed during listening. Qwen VoiceDesign is optional. Run acquire-speech with the command `python fetch_models.py qwen-design` before evaluating qwen-design. The current autonomous route uses Qwen CustomVoice. Voice alternatives can be benchmarked and compared by listening.
 
 ## 7. Documentation and shutdown
 
