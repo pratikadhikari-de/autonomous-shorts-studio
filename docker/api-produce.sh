@@ -8,6 +8,7 @@ duration="${2:-20}"
 workspace="${STUDIO_DIRECTOR_DIRECTORY:-output/creative/api-$(date +%Y%m%d-%H%M%S)-$$}"
 compose=(docker compose -f compose.gpu.yaml)
 "${compose[@]}" up -d --wait omniroute
+bash docker/check-provider-egress.sh
 # Read Compose environment inside the trusted writer without sourcing .env on the host.
 speech_engine=$("${compose[@]}" run --rm -T --no-deps api-writer python -c 'import os; print(os.environ["STUDIO_LOCAL_VOICE"])')
 case "$speech_engine" in

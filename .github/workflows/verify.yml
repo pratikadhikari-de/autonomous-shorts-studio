@@ -18,3 +18,5 @@ jobs:
           docker run --rm --network none --read-only --tmpfs /tmp:size=64m --tmpfs /studio/output:size=64m studio-tools-ci python -m unittest discover -s tests -v
           docker run --rm --network none --read-only --tmpfs /studio/output:size=64m studio-tools-ci python studio.py demo --prepare-only
           docker run --rm --network none --read-only --tmpfs /tmp:size=64m studio-tools-ci python -m mkdocs build --strict -d /tmp/site
+      - name: Credential-free transport classification tests
+        run: docker run --rm --network none --read-only -v "$PWD/docker:/checks:ro" node:24.21.0-bookworm-slim node --test /checks/test-provider-egress.cjs

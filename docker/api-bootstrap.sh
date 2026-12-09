@@ -24,4 +24,5 @@ fi
 "${compose[@]}" run --rm -T tools
 "${compose[@]}" run --rm -T tools python -m mkdocs build --strict -d /studio/output/site
 "${compose[@]}" up -d --wait omniroute
+bash docker/check-provider-egress.sh
 printf 'Gateway dashboard: http://127.0.0.1:20128\nConfigure accounts and strict free access, then run bash docker/api-acquire.sh.\n'
