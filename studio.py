@@ -200,6 +200,12 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
         report.update(media=verify(path, times, target_seconds=target_seconds), asr=verify_asr(path, story),
                       readability=verify_readability(path), sync=verify_sync(path))
         write_json(report_file, report)
+        publication = path / "publication.json"
+        if publication.is_file():
+            saved = json.loads(publication.read_text())
+            if saved.get("status") == "dry-run" and saved.get("authorized") is False:
+                saved["sha256"] = report["media"]["sha256"]
+                write_json(publication, saved)
         print(path, flush=True)
         return path
     publication = path / "publication.json"
@@ -240,7 +246,7 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
     if stage == "compile":
         print(path, flush=True)
         return path
-    rendered = render(path, renderer, workers)
+    rendered = render(path, renderer, workers, target_seconds=target_seconds)
     checked = verify(path, times, target_seconds=target_seconds)
     report = {"render": rendered, "media": checked, "speech_tempo": speed, "asr": verify_asr(path, story),
               "readability": verify_readability(path), "sync": verify_sync(path)}

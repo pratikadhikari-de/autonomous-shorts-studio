@@ -179,7 +179,7 @@ def retime_voice(source, destination, speed, log):
              "-af", f"atempo={speed}", "-c:a", "pcm_s16le", str(destination)], log, timeout=30)
 
 
-def render(directory, renderer, workers, name="short.mp4"):
+def render(directory, renderer, workers, name="short.mp4", target_seconds=None):
     if probe(quick=True)["ram_available_gib"] < 6:
         raise RuntimeError("Rendering requires at least 6 GiB host RAM available")
     if not 1 <= workers <= 3:
@@ -203,6 +203,14 @@ def render(directory, renderer, workers, name="short.mp4"):
                         directory / "render-hyperframes.log", cwd=directory)
     if not pending.is_file() or not pending.stat().st_size:
         raise RuntimeError("Renderer produced no playable file")
+    if target_seconds is not None:
+        exact = directory / (result.stem + ".exact.mp4")
+        # Preserve the encoded picture and mux the original PCM to eliminate AAC padding.
+        run_job(["ffmpeg", "-nostdin", "-y", "-v", "error", "-i", str(pending),
+                 "-i", str(directory / "mix.wav"), "-map", "0:v:0", "-map", "1:a:0",
+                 "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", str(target_seconds),
+                 "-movflags", "+faststart", str(exact)], directory / "mux-exact.log", timeout=180)
+        exact.replace(pending)
     pending.replace(result)
     return {"renderer": renderer, "workers": workers, **stats}
 
@@ -222,8 +230,11 @@ def verify(directory, times, video="short.mp4", target_seconds=None):
         raise ValueError("Missing or mistimed audio stream")
     if abs(duration - sum(times)) > 0.15 or not 15 <= duration <= 45.15:
         raise ValueError("Rendered duration differs from approved timeline")
-    if target_seconds is not None and int(picture.get("nb_frames", "0")) != target_seconds * FPS:
-        raise ValueError(f"Expected exactly {target_seconds * FPS} video frames")
+    if target_seconds is not None:
+        if int(picture.get("nb_frames", "0")) != target_seconds * FPS:
+            raise ValueError(f"Expected exactly {target_seconds * FPS} video frames")
+        if abs(duration - target_seconds) > 0.001:
+            raise ValueError(f"Expected container duration {target_seconds}.000 seconds, found {duration}")
     run_job(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "4", "-i", str(path),
              "-map", "0:v", "-map", "0:a", "-f", "null", "-"], directory / "decode.log", timeout=180)
     for n, fraction in enumerate((0.08, 0.45, 0.82), 1):
