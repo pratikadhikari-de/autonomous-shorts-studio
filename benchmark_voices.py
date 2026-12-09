@@ -1,6 +1,8 @@
 """Produce repeatable, blinded listening sets for installed voice backends."""
 import argparse
+import os
 from pathlib import Path
+import json
 import secrets
 import sys
 
@@ -25,7 +27,7 @@ CANDIDATES = {"kokoro": ("kokoro", "82M", 6), "qwen-small": ("qwen3", "0.6B", 12
               "nano": ("chatterbox", "nano", 8), "turbo": ("chatterbox", "turbo", 10)}
 
 
-def benchmark(candidates, output, repeats):
+def benchmark(candidates, output, repeats, device="cpu"):
     output.mkdir(parents=True, exist_ok=True)
     story = {"title": "Voice listening comparison",
              "scenes": [{"speaker": speaker, "action": action, "line": line}
@@ -37,24 +39,30 @@ def benchmark(candidates, output, repeats):
     for index, name in enumerate(order):
         label = f"voice-{index + 1:02}"
         engine, size, minimum = CANDIDATES[name]
-        py = ROOT / ".venvs" / engine / "bin/python"
+        py = Path(os.environ.get("STUDIO_VENVS", ROOT / ".venvs")) / engine / "bin/python"
         mapping[label] = name
         write_json(output / "answer-key.json", mapping)
         for repeat in range(1, repeats + 1):
             attempt = output / label / f"take-{repeat}"
             attempt.mkdir(parents=True, exist_ok=True)
             write_json(attempt / "story.json", story)
-            if not py.exists() or probe(quick=True)["ram_available_gib"] < minimum:
+            hw = probe()
+            gpu = max(hw["gpus"], key=lambda g: g["free_gib"], default=None)
+            # Worker caps differ from host capacity; GPU feasibility measured separately.
+            required_ram = min(minimum, 8) if device == "cuda" else minimum
+            required_vram = {"0.6B":3.5, "1.7B":6, "design":6, "turbo":5, "nano":3, "82M":2}[size]
+            if (not py.exists() or hw["ram_available_gib"] < required_ram or
+                    (device == "cuda" and (not gpu or gpu["free_gib"] < required_vram))):
                 write_json(attempt / "result.json", {"status": "BLOCKED", "reason": "Environment or RAM"})
                 continue
             env = runtime_env()
-            env["CUDA_VISIBLE_DEVICES"] = ""
+            env["CUDA_VISIBLE_DEVICES"] = str(gpu["index"]) if device == "cuda" else ""
             try:
-                stats = run_job([str(py), str(ROOT / "voice_worker.py"), engine, size, "cpu", str(attempt)],
-                                attempt / "worker.log", env=env, timeout=1800)
+                stats = run_job([str(py), str(ROOT / "voice_worker.py"), engine, size, device, str(attempt)],
+                                attempt / "worker.log", env=env, timeout=1800, measure=True)
                 lengths = audio_lengths(story, attempt)
                 write_json(attempt / "result.json", {"status": "PASS", "worker_exited": True,
-                                                     "clip_seconds": lengths, **stats})
+                                                     "clip_seconds": lengths, "metrics": json.loads((attempt / "speech-metrics.json").read_text()), **stats})
             except (OSError, RuntimeError, ValueError) as error:
                 write_json(attempt / "result.json", {"status": "FAIL", "reason": str(error)})
                 print(error, file=sys.stderr)
@@ -63,7 +71,8 @@ def benchmark(candidates, output, repeats):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidates", nargs="+", choices=CANDIDATES)
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--output", type=Path, default=Path("output/benchmarks/voices"))
     args = parser.parse_args()
-    benchmark(args.candidates, args.output, args.repeats)
+    benchmark(args.candidates, args.output, args.repeats, args.device)

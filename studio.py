@@ -103,6 +103,8 @@ def voice_candidates(requested):
         if requested not in ("qwen3", "kokoro"):
             raise RuntimeError("Choose qwen3 or kokoro explicitly for GPU production")
         size = os.environ.get("STUDIO_QWEN_SIZE", "0.6B") if requested == "qwen3" else "82M"
+        if size == "auto":
+            size = "1.7B" if gpu and gpu["free_gib"] >= 6 else "0.6B"
         required_gib = {"0.6B": 3.5, "1.7B": 6, "82M": 2}.get(size)
         if required_gib is None or gpu is None or gpu["free_gib"] < required_gib:
             raise RuntimeError(f"No GPU with sufficient memory for {requested} {size}")
@@ -120,7 +122,8 @@ def voice_candidates(requested):
 
 
 def render_speech(story, path, requested):
-    candidates = voice_candidates(requested)
+    render_only = os.environ.get("STUDIO_RENDER_ONLY") == "1"
+    candidates = [] if render_only else voice_candidates(requested)
     checkpoint = path / "speech"
     marker = checkpoint / "voice-backend.json"
     if marker.is_file():
@@ -133,6 +136,8 @@ def render_speech(story, path, requested):
                 return checkpoint, audio_lengths(story, checkpoint)
         except (OSError, KeyError, TypeError, ValueError, EOFError):
             pass
+    if render_only:
+        raise RuntimeError("Renderer requires a compatible verified speech checkpoint; run the speech container first")
     errors = []
     for voice in candidates:
         engine = voice["engine"]

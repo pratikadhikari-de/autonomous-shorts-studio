@@ -67,7 +67,7 @@ services:
           sleep 1
         done
         ollama list >/dev/null
-        for model in  ${STUDIO_PULL_MODELS:?Set STUDIO_PULL_MODELS}; do ollama pull "$$model"; done
+        for model in $${STUDIO_PULL_MODELS:?Set STUDIO_PULL_MODELS}; do ollama pull "$$model"; done
     mem_limit: 4g
 
   tools:
