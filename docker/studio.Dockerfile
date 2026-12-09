@@ -12,8 +12,8 @@ COPY docs ./docs
 COPY mkdocs.yml ./
 
 FROM core AS tools
-COPY requirements-docs.txt ./
-RUN python -m pip install --no-cache-dir -r requirements-docs.txt
+COPY requirements-docs.txt requirements-api.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-docs.txt -r requirements-api.txt
 COPY --from=source /studio ./
 
 FROM node:24.21.0-bookworm-slim AS web-build

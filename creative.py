@@ -1,4 +1,4 @@
-"""Generate and score concepts using the local Ollama server."""
+"""Generate and score concepts through the selected inference backend."""
 import json
 import os
 from pathlib import Path
@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 
 from hardware import probe
+import omniroute_client as gateway
 
 MODES = {
     "dialogue": "A human and robot in an office. A specific misunderstanding escalates through dialogue.",
@@ -81,6 +82,8 @@ def api(endpoint, payload=None, timeout=20, *, record_chunk=None):
 
 
 def choose_model(preferred=None, context=4096, role="writer"):
+    if gateway.backend() == "omniroute":
+        return gateway.route(role, preferred)
     from model_policy import model_ram_budget, pick
     installed = {item["name"]: item for item in api("tags")["models"] if item.get("size", 0) > 0}
     override = preferred or os.environ.get("STUDIO_" + role.upper() + "_MODEL")
@@ -93,6 +96,11 @@ def choose_model(preferred=None, context=4096, role="writer"):
 
 def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000, images=None,
                  *, record_response=None, record_chunk=None, sampling=None, timeout=480):
+    if gateway.backend() == "omniroute":
+        if record_chunk or record_response or sampling:
+            raise ValueError("Local streaming/benchmark instrumentation requires the Ollama backend")
+        return gateway.generate(model, prompt, schema, max_tokens=max_tokens, images=images,
+                                seed=seed, timeout=timeout)
     require_gpu = os.environ.get("STUDIO_REQUIRE_GPU") == "1"
     options = {"num_ctx": context, "num_thread": 8 if require_gpu else 6, "num_predict": max_tokens}
     if not require_gpu:
@@ -131,6 +139,8 @@ def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000
 
 
 def unload(model):
+    if gateway.backend() == "omniroute":
+        return  # No local inference model was loaded.
     api("generate", {"model": model, "keep_alive": 0, "stream": False}, timeout=60)
     for _ in range(30):
         running = api("ps")["models"]
@@ -188,6 +198,8 @@ def develop(model, style, output, validate, context=4096, session=None, target_s
     session.mkdir(parents=True, exist_ok=True)
     request_path = session / "request.json"
     configuration = {"model": model, "style": style, "context": context}
+    if gateway.backend() == "omniroute":
+        configuration.update(backend="omniroute", approved_patterns=gateway.check_policy())
     if target_seconds is not None:
         configuration["target_seconds"] = target_seconds
     if request_path.is_file() and json.loads(request_path.read_text()) != configuration:
@@ -275,5 +287,7 @@ def develop(model, style, output, validate, context=4096, session=None, target_s
         try:
             unload(model)
             metrics["unloaded"] = True
+            if gateway.backend() == "omniroute":
+                metrics["local_model_loaded"] = False
         finally:
             write_json(metrics_path, {**configuration, **metrics})
