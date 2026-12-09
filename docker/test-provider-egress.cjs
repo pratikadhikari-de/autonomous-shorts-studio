@@ -35,3 +35,13 @@ test("all blocked fails, mixed endpoints remain partial", async () => {
 test("reject arbitrary provider URL before transport", async () => {
   await assert.rejects(probe("https://example.com", async () => assert.fail("unexpected request")));
 });
+
+test("stdin invocation used by docker exec actually runs the check", () => {
+  const {spawnSync} = require("node:child_process");
+  const {readFileSync} = require("node:fs");
+  const result = spawnSync(process.execPath, ["-", "invalid-provider"], {
+    input: readFileSync(require.resolve("./provider-egress.cjs")), encoding: "utf8", timeout: 5000,
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /Use an official provider ID/);
+});

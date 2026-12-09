@@ -57,7 +57,7 @@ async function check(providers = Object.keys(endpoints), transport = requestStat
 }
 
 module.exports = {endpoints, classify, probe, check};
-if (require.main === module) {
+if (require.main === module || (process.argv[1] === "-" && module.id === "[stdin]")) {
   const providers = process.argv.slice(2);
   check(providers.length ? providers : undefined).then(result => {
     console.log(JSON.stringify(result, null, 2));
