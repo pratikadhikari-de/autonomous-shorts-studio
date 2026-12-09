@@ -11,6 +11,7 @@ ROUTES = {"writer": "auto/reasoning:free", "scene": "auto/coding:free",
           "review": "auto/vision:free"}
 BASE = "http://omniroute:20128"
 MAX_BODY = 8 * 1024 * 1024
+NO_APPROVED_MODELS = "studio-disabled/no-approved-models"
 
 
 class GatewayUnavailable(RuntimeError):
@@ -73,11 +74,14 @@ def check_policy():
                        for item in allow)):
         raise GatewayUnavailable("Enable strict free access, hide paid models, exclude ToS-avoid, "
                                  "and a provider-qualified model allowlist in OmniRoute")
-    return sorted(allow)
+    return sorted(item for item in allow if item != NO_APPROVED_MODELS)
 
 
 def describe():
     allow = check_policy()
+    if not allow:
+        return {"backend": "omniroute", "routes": ROUTES, "approved_patterns": [],
+                "visible_models": [], "catalog_status": "blocked-no-approved-models"}
     data, _ = request("/v1/models", "STUDIO_OMNIROUTE_API_KEY")
     return {"backend": "omniroute", "routes": ROUTES, "approved_patterns": allow,
             "visible_models": [item["id"] for item in data.get("data", []) if "id" in item]}
@@ -88,6 +92,8 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
     if model not in ROUTES.values() or (images and model != ROUTES["review"]):
         raise ValueError("Use only approved free-only role routes; images require the vision route")
     allow = check_policy()
+    if not allow:
+        raise GatewayUnavailable("No provider models have been approved in OmniRoute")
     # JSON object envelope works for both array and object schemas.
     envelope = {"type": "object", "properties": {"result": schema}, "required": ["result"],
                 "additionalProperties": False}

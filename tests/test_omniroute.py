@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+import urllib.error
 from unittest.mock import patch
 import omniroute_client as g
 import creative
@@ -8,6 +9,23 @@ import creative
 GOOD = {"freeAccessPolicy":"strict", "hidePaidModels":True, "excludeTosAvoid":True,
         "modelVisibilityAllowlist":["nvidia/*","openrouter/*"]}
 class GatewayTests(unittest.TestCase):
+    def test_onboarding_allowlist_blocks_dispatch(self):
+        state = {**GOOD, "modelVisibilityAllowlist": [g.NO_APPROVED_MODELS]}
+        with patch("omniroute_client.request", return_value=(state, {})) as request:
+            self.assertEqual(g.describe()["visible_models"], [])
+            with self.assertRaisesRegex(g.GatewayUnavailable, "No provider models"):
+                g.generate(g.ROUTES["writer"], "test", {}, max_tokens=50)
+            self.assertTrue(all(call.args[0] == "/api/settings" for call in request.call_args_list))
+
+    def test_gateway_http_errors_stop_without_retry_or_body_logging(self):
+        for code in (401, 403, 429, 502, 503):
+            with self.subTest(code=code), patch.dict(os.environ, {"TEST_KEY": "mock-key"}), \
+                    patch("urllib.request.OpenerDirector.open", side_effect=urllib.error.HTTPError(
+                        g.BASE, code, "test", {"Retry-After": "30"} if code == 429 else {}, None)) as opener:
+                with self.assertRaisesRegex(g.GatewayUnavailable, f"HTTP {code}"):
+                    g.request("/v1/chat/completions", "TEST_KEY", {})
+                opener.assert_called_once()
+
     def test_strict_policy_blocks_disabled_unknown_and_wildcard(self):
         for bad in ({}, {**GOOD,"freeAccessPolicy":"off"}, {**GOOD,"excludeTosAvoid":False},
                     {**GOOD,"modelVisibilityAllowlist":[]},{**GOOD,"modelVisibilityAllowlist":["*/*"]}):
