@@ -6,7 +6,9 @@ from pathlib import Path
 import time
 import os
 
-from creative import TEXT, array, choose_model, fields, request_json, unload, write_json
+from creative import (CRITERIA, TEXT, api, array, choose_model, fields, history, repeated,
+                      request_json, unload, write_json)
+from hardware import ROOT
 
 SPEAKERS = ("Ryan", "Aiden", "Vivian", "Serena")
 EFFECTS = ("none", "click", "creak", "pop", "whoosh", "thump")
@@ -20,11 +22,17 @@ PLAN = fields(
     music=fields(tone={"enum": list(TONES)}, bpm={"type": "integer"},
                  notes=array({"type": "integer"}, 3, 8), gain=NUMBER),
     scenes=array(fields(label=TEXT, line=TEXT, seconds={"type": "integer"},
+                        voice={"enum": list(SPEAKERS)}, delivery=TEXT,
                         art_direction=TEXT, effect={"enum": list(EFFECTS)}), 3, 10))
 ART = fields(svg=TEXT, motions=array(fields(id=TEXT, property={"enum": ["x", "y", "rotate", "scale", "opacity"]},
                                            start=NUMBER, end=NUMBER,
                                            style={"enum": ["once", "sway", "pulse"]}), 1, 5))
 REVIEW = fields(ready={"type": "boolean"}, reason=TEXT, changes=array(TEXT, 0, 5))
+PITCHES = array(fields(title=TEXT, premise=TEXT), 3, 3)
+PITCH_REVIEW = array(fields(index={"type": "integer", "minimum": 0, "maximum": 2},
+                            reason=TEXT, duplicate={"type": "boolean"},
+                            **{key: {"type": "integer", "minimum": 1, "maximum": 10}
+                               for key in CRITERIA}), 3, 3)
 
 
 def fit_scene_times(plan, duration):
@@ -54,7 +62,7 @@ def voice_size():
     raise RuntimeError("No requested Qwen speech profile fits the GPU")
 
 
-def make_plan(model, topic, duration, directory, feedback=None, scene_model=None):
+def make_plan(model, topic, duration, directory, feedback=None, scene_model=None, comedy=False):
     from generated_art import validate_direction, validate_visual
     directory.mkdir(parents=True, exist_ok=True)
     scene_model = scene_model or model
@@ -62,9 +70,11 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
     visual_contract = os.environ.get("STUDIO_SCENE_CONTRACT", "svg")
     if visual_contract not in ("svg", "typed"):
         raise ValueError("Unknown scene contract")
+    installed = {item["name"]: item["digest"] for item in api("tags")["models"]}
     configuration = {"model": model, "scene_model": scene_model, "topic": topic,
                      "duration": duration, "feedback": feedback, "voice_size": size,
-                     "contract": 3, "visual_contract": visual_contract}
+                     "contract": 4, "visual_contract": visual_contract, "comedy": comedy,
+                     "digests": {tag: installed[tag] for tag in {model, scene_model}}}
     request = directory / "request.json"
     if request.exists() and json.loads(request.read_text()) != configuration:
         raise ValueError("Checkpoint configuration differs; use a new directory")
@@ -86,8 +96,38 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
         write_json(evidence_path, evidence)
         return value
 
+    def cached_call(name, prompt, schema):
+        path = directory / f"{name}.json"
+        if path.is_file():
+            return json.loads(path.read_text())
+        value = call(model, prompt, schema, name, 1100)
+        write_json(path, value)
+        return value
+
     guidance = f"Fix these issues from the previous local review: {json.dumps(feedback)}." if feedback else ""
     try:
+        pitch = ""
+        previous = history(ROOT / "output") if comedy else []
+        if comedy:
+            recent = [{key: story[key] for key in ("title", "premise")} for story in previous[:12]]
+            pitches = cached_call(
+                "concepts",
+                f"Pitch three different original {duration}-second visual comedies for {topic!r}. "
+                f"Each needs a hook, setup, escalation and payoff. Avoid these earlier ideas: {json.dumps(recent)}. "
+                f"{guidance}", PITCHES)
+            scores = cached_call(
+                "concept-reviews",
+                f"Score each numbered pitch from 1 to 10 on all criteria. Flag paraphrased setups and payoffs "
+                f"as duplicates. Earlier ideas: {json.dumps(recent)}. Candidates: {json.dumps(pitches)}.",
+                PITCH_REVIEW)
+            if sorted(score["index"] for score in scores) != [0, 1, 2] or len(pitches) != 3:
+                raise ValueError("Concept review must score each of three pitches once")
+            qualified = [score for score in scores if score["duplicate"] is False]
+            if not qualified:
+                raise ValueError("Every locally pitched concept duplicated an earlier idea")
+            choice = max(qualified, key=lambda score: sum(score[key] for key in CRITERIA))["index"]
+            pitch = f"Develop this local director's selected pitch: {json.dumps(pitches[choice])}."
+            write_json(directory / "selected-concept.json", pitches[choice])
         accepted = directory / "plan-accepted.json"
         if accepted.is_file():
             plan = json.loads(accepted.read_text())
@@ -97,9 +137,12 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
             for attempt in range(1, 4):
                 prompt = (
                     f"Create a {duration}-second vertical animated video. Brief: {json.dumps(topic)}. "
-                    f"{guidance} {retry_reason} Decide facts, tone, timing, layout, palette, narrator, music and scenes. "
+                    f"{pitch} {guidance} {retry_reason} Decide facts, tone, timing, layout, palette, voice casting, music and scenes. "
                     "Create a clear arc. Assign holds in whole seconds; renderer scales holds to fit. "
+                    f"Use no more than {min(10, duration // 3)} scenes. "
                     "Use complete sentences, 1–1.5 words per second, under 100 characters per line. "
+                    "Choose a consistent voice per speaking character and describe the delivery of each line. "
+                    "Use a different voice for each speaker in dialogue. A silent beat has an empty line. "
                     "Describe concrete objects and movements per scene. Palette uses six-digit hex. "
                     f"Use voice_size {size}; the hardware has already selected it. "
                     "Music bpm 45–160, MIDI notes 36–84, gain 0–0.12."
@@ -110,6 +153,8 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
                     plan["voice_size"] = size
                     plan = fit_scene_times(plan, duration)
                     validate_direction(plan, duration)
+                    if comedy and repeated(plan, previous):
+                        raise ValueError("Storyboard duplicates an earlier episode")
                     write_json(accepted, plan)
                     break
                 except (ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -223,6 +268,7 @@ def main():
     parser.add_argument("--scene-model")
     parser.add_argument("--directory", type=Path)
     parser.add_argument("--feedback", type=Path)
+    parser.add_argument("--comedy", action="store_true")
     args = parser.parse_args()
     model = choose_model(args.model, context=8192 if args.stage == "review" else 4096,
                          role="review" if args.stage == "review" else "writer")
@@ -230,7 +276,7 @@ def main():
         directory = args.directory or Path("output/creative") / f"local-director-{time.time_ns()}"
         feedback = json.loads(args.feedback.read_text()) if args.feedback else None
         scene_model = choose_model(args.scene_model, context=8192, role="scene")
-        print(make_plan(model, args.topic, args.duration, directory, feedback, scene_model), flush=True)
+        print(make_plan(model, args.topic, args.duration, directory, feedback, scene_model, args.comedy), flush=True)
     else:
         if not args.directory:
             parser.error("review needs --directory")

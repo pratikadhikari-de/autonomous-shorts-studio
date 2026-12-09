@@ -57,14 +57,16 @@ def run(engine, size, device, folder, reference_dir=None):
         line_start = time.monotonic()
         if engine == "qwen3":
             direction = story.get("direction", {})
-            kw = {"text":text,"language":"English","speaker":direction.get("speaker", "Ryan" if human else "Aiden"),
+            kw = {"text":text,"language":"English",
+                  "speaker":scene.get("voice", direction.get("speaker", "Ryan" if human else "Aiden")),
                   "max_new_tokens": 200}
             if size == "design":
                 persona = "A lively woman with a warm low voice." if human else "A dry, even male voice."
                 wavs, sr = model.generate_voice_design(
                     text=text, language="English", instruct=persona + " " + instructions[scene["action"]])
             elif size == "1.7B":
-                kw["instruct"] = direction.get("delivery", instructions.get(scene["action"], "Warm, clear documentary narration."))
+                default_delivery = instructions.get(scene["action"], "Warm, clear documentary narration.")
+                kw["instruct"] = scene.get("delivery", direction.get("delivery", default_delivery))
                 wavs, sr = model.generate_custom_voice(**kw)
             else:
                 wavs, sr = model.generate_custom_voice(**kw)
@@ -96,6 +98,8 @@ def run(engine, size, device, folder, reference_dir=None):
         "inference_seconds": sum(line_times), "total_seconds": time.monotonic() - started,
         "peak_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
         "peak_vram_bytes": torch.cuda.max_memory_reserved() if device == "cuda" else 0,
+        "peak_vram_allocated_bytes": torch.cuda.max_memory_allocated() if device == "cuda" else 0,
+        "model_revision": Path(repository).name if engine == "qwen3" and Path(repository).is_dir() else None,
         "device": device,
     }, indent=2))
 

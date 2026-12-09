@@ -60,6 +60,8 @@ def _validate_direction(plan, duration):
                 or len(s["line"].split()) > 2 * s["seconds"] or not text(s["art_direction"], 380)
                 or s["effect"] not in EFFECTS):
             raise ValueError("scene label, narration budget, art direction or sound effect is invalid")
+        if s.get("voice", plan["speaker"]) not in SPEAKERS or not text(s.get("delivery", plan["delivery"]), 240):
+            raise ValueError("scene voice settings")
     if not any(s["line"].strip() for s in scenes):
         raise ValueError("expected some narration")
 

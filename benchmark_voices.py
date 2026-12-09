@@ -33,15 +33,21 @@ def benchmark(candidates, output, repeats, device="cpu"):
              "scenes": [{"speaker": speaker, "action": action, "line": line}
                         for speaker, action, line in SCRIPTS]}
     write_json(output / "scripts.json", story)
-    order = list(candidates)
-    secrets.SystemRandom().shuffle(order)
-    mapping = {}
-    for index, name in enumerate(order):
-        label = f"voice-{index + 1:02}"
+    key_path = output / "answer-key.json"
+    if key_path.exists():
+        mapping = json.loads(key_path.read_text())
+        if sorted(mapping.values()) != sorted(CANDIDATES):
+            raise ValueError("Listening set uses a different candidate pool; choose a fresh output directory")
+    else:
+        order = list(CANDIDATES)
+        secrets.SystemRandom().shuffle(order)
+        mapping = {f"voice-{index:02}": name for index, name in enumerate(order, 1)}
+        write_json(key_path, mapping)
+    for label, name in mapping.items():
+        if name not in candidates:
+            continue
         engine, size, minimum = CANDIDATES[name]
         py = Path(os.environ.get("STUDIO_VENVS", ROOT / ".venvs")) / engine / "bin/python"
-        mapping[label] = name
-        write_json(output / "answer-key.json", mapping)
         for repeat in range(1, repeats + 1):
             attempt = output / label / f"take-{repeat}"
             attempt.mkdir(parents=True, exist_ok=True)

@@ -8,6 +8,8 @@ duration="${2:-45}"
 project="${STUDIO_DIRECTOR_PROJECT:-studio-director-${UID}-$$}"
 workspace="${STUDIO_DIRECTOR_DIRECTORY:-output/creative/$project}"
 review_args=()
+plan_args=()
+if [[ "${STUDIO_DIRECTOR_COMEDY:-0}" == 1 ]]; then plan_args=(--comedy); fi
 if [[ -n "${STUDIO_REVIEW_MODEL:-}" ]]; then review_args=(--model "$STUDIO_REVIEW_MODEL"); fi
 export STUDIO_QWEN_SIZE="${STUDIO_QWEN_SIZE:-auto}"
 compose=(docker compose --project-name "$project" -f compose.gpu.yaml)
@@ -18,8 +20,8 @@ for attempt in 1 2; do
   directory="$workspace"
   if [[ "$attempt" != 1 ]]; then directory="$workspace/revision-$attempt"; fi
   board="$directory/selected.json"
-    "${compose[@]}" run --rm -T writer python -u director.py plan \
-      --topic "$topic" --duration "$duration" --directory "$directory" "${feedback[@]}"
+  "${compose[@]}" run --rm -T writer python -u director.py plan \
+    --topic "$topic" --duration "$duration" --directory "$directory" "${plan_args[@]}" "${feedback[@]}"
   "${compose[@]}" stop ollama >&2
   "${compose[@]}" run --rm -T speech python -u studio.py resume "$board" \
     --duration "$duration" --stage speech

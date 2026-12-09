@@ -11,6 +11,8 @@ PLAN = {"title":"Test","premise":"A test","voice_size":"0.6B","speaker":"Ryan","
         "scenes":[{"label":str(i),"line":"A test.","seconds":5,"art_direction":"Circle moves.","effect":"none"} for i in range(3)]}
 ART = {"svg":'<svg viewBox="0 0 600 850"><g id="a"><circle r="50"/><rect width="20" height="20"/><line x1="0" x2="20"/></g></svg>',
        "motions":[{"id":"a","property":"x","start":0,"end":10,"style":"once"}]}
+TAGS = {"models": [{"name": "writer", "digest": "writer-digest"},
+                   {"name": "artist", "digest": "artist-digest"}]}
 
 class DirectorTests(unittest.TestCase):
     def test_quality_gate_fail_closed(self):
@@ -27,7 +29,10 @@ class DirectorTests(unittest.TestCase):
         self.assertEqual(technical_failures(report), [])
 
     def test_resume_and_model_unload(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("director.voice_size", return_value="1.7B"), patch("director.unload") as unload:
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch("director.voice_size", return_value="1.7B"),
+              patch("director.api", return_value=TAGS),
+              patch("director.unload") as unload):
             p = Path(tmp)
             with patch("director.request_json", side_effect=[(dict(PLAN),{}),(ART,{}),({},{}),({},{}),({},{})]):
                 with self.assertRaises(RuntimeError):
