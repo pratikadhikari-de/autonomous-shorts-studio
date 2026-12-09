@@ -100,6 +100,7 @@ def generate(root, models):
                                   "Animate a meaningful subject, not just the background. "
                                   + (GUIDANCE if contract=="typed" else SVG_GUIDANCE) + " " + feedback)
                         start = time.monotonic()
+                        metrics = {}
                         try:
                             data, metrics = sample_call(model,prompt,TYPED if contract=="typed" else ART,i*100+attempt)
                             write_json(trial/f"attempt-{attempt}.json",data)
@@ -111,7 +112,7 @@ def generate(root, models):
                         except (OSError,RuntimeError,ValueError,TypeError,KeyError,AttributeError) as error:
                             feedback = f"Previous response rejected: {error}. Return a complete corrected result."
                             attempts.append({"attempt":attempt,"status":"REJECTED","reason":str(error),
-                                             "wall_seconds":round(time.monotonic()-start,3)})
+                                             "wall_seconds":round(time.monotonic()-start,3), **metrics})
                         finally:
                             write_json(trial/"attempts.json",attempts)
                     status = "VALID" if attempts[-1]["status"]=="VALID" else "FAIL"

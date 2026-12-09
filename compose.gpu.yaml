@@ -9,6 +9,7 @@ x-ollama-env: &ollama-env
   OLLAMA_MAX_LOADED_MODELS: "1"
 x-studio: &studio
   working_dir: /studio
+  pull_policy: never
   init: true
   read_only: true
   tmpfs:
@@ -21,6 +22,9 @@ x-studio: &studio
     STUDIO_SCENE_MODEL: "${STUDIO_SCENE_MODEL:-}"
     STUDIO_REVIEW_MODEL: "${STUDIO_REVIEW_MODEL:-}"
     STUDIO_SCENE_CONTRACT: "${STUDIO_SCENE_CONTRACT:-svg}"
+    HOME: /tmp
+    XDG_CACHE_HOME: /studio/.cache/xdg
+    STUDIO_CHATTERBOX_SIZE: "${STUDIO_CHATTERBOX_SIZE:-auto}"
     HF_HOME: /studio/.cache/huggingface
     HF_HUB_OFFLINE: "1"
     TRANSFORMERS_OFFLINE: "1"
@@ -93,6 +97,7 @@ services:
     <<: [*studio, *gpu]
     image: autonomous-shorts-studio-tools:local
     network_mode: service:ollama
+    mem_limit: 2g
     depends_on:
       ollama:
         condition: service_healthy
@@ -103,6 +108,7 @@ services:
     image: autonomous-shorts-studio-tools:local
     network_mode: service:ollama
     pid: service:ollama
+    mem_limit: 2g
     depends_on:
       ollama:
         condition: service_healthy
@@ -134,8 +140,18 @@ services:
       NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
     profiles: [jobs]
 
+  hardware:
+    <<: [*studio, *gpu]
+    image: autonomous-shorts-studio-tools:local
+    network_mode: none
+    profiles: [tools]
+    command: ["python", "hardware.py", "--report", "--output", "output/hardware-container.json"]
+
   kokoro:
     <<: *studio
+    environment:
+      <<: *studio-env
+      STUDIO_REQUIRE_GPU: "0"
     image: autonomous-shorts-studio-kokoro:local
     build:
       context: .

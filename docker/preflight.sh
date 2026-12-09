@@ -14,7 +14,10 @@ export STUDIO_OLLAMA_MEM_BYTES=$(( budget * 1073741824 ))
 worker=$(( available_gib - 4 ))
 if (( worker > 12 )); then worker=12; fi
 export STUDIO_WORKER_MEM_BYTES=$(( worker * 1073741824 ))
-mkdir -p output .cache/ollama/models voices
+mkdir -p output .cache/ollama/models .cache/xdg voices
+# Prevent separate wrapper invocations from overlapping GPU stages.
+exec 9>.cache/docker-production.lock
+flock -n 9 || { echo "Another studio setup or production job is running" >&2; return 1; }
 export STUDIO_OLLAMA_MODELS="${STUDIO_OLLAMA_MODELS:-./.cache/ollama/models}"
 disk_kib=$(df -Pk .cache | awk 'END {print $4}')
 if (( disk_kib < 15 * 1048576 )); then echo "Insufficient workspace storage" >&2; return 1; fi

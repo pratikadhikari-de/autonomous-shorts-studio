@@ -22,7 +22,9 @@ fi
 docker pull ollama/ollama:0.40.13@sha256:b2f0122c476bc9fe7ce679d8bb4bd555351e25e2554eefb156f61cb0a89cf429
 "${compose[@]}" run --rm --no-deps -T --entrypoint nvidia-smi ollama
 "${compose[@]}" build tools
+"${compose[@]}" run --rm -T hardware
 "${compose[@]}" run --rm -T tools python -m unittest discover -s tests -v
 "${compose[@]}" run --rm -T tools python -m mkdocs build --strict -d /studio/output/site
 "${compose[@]}" build speech renderer
+"${compose[@]}" run --rm -T speech python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0), (torch.ones(2, device="cuda") + 1).tolist())'
 printf 'Container images built; use docker/acquire.sh to prepare weights.\n'

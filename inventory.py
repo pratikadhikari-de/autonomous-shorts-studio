@@ -42,13 +42,12 @@ def report():
                                           "--output", "SOURCE,FSTYPE,TARGET")
     hardware["disks"] = command("lsblk", "--json", "--nodeps", "--output", "NAME,ROTA,SIZE,TRAN")
     hardware["tmp_free_bytes"] = shutil.disk_usage("/tmp").free
+    hardware["cache_free_bytes"] = shutil.disk_usage(ROOT / ".cache").free if (ROOT / ".cache").is_dir() else None
+    hardware["scope"] = "container" if Path("/.dockerenv").exists() else "host"
     hardware["versions"] = {name: command(name, flag) for name, flag in
                             (("python", "--version"), ("python3.11", "--version"),
                              ("node", "--version"), ("bun", "--version"), ("ffmpeg", "-version"),
                              ("ollama", "--version"), ("docker", "--version"), ("google-chrome", "--version"))}
-    bun = ROOT / ".cache/bun/node_modules/.bin/bun"
-    if bun.exists():
-        hardware["versions"]["workspace_bun"] = command(str(bun), "--version")
     hardware["local_models"] = command("ollama", "list")
     hardware["loaded_models"] = command("ollama", "ps")
     hardware["docker_runtimes"] = command("docker", "info", "--format", "{{range $key,$value := .Runtimes}}{{$key}} {{end}}")

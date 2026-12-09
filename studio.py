@@ -100,12 +100,17 @@ def voice_candidates(requested):
     if os.environ.get("STUDIO_REQUIRE_GPU") == "1":
         hardware = probe()
         gpu = max(hardware["gpus"], key=lambda item: item["free_gib"], default=None)
-        if requested not in ("qwen3", "kokoro"):
-            raise RuntimeError("Choose qwen3 or kokoro explicitly for GPU production")
-        size = os.environ.get("STUDIO_QWEN_SIZE", "0.6B") if requested == "qwen3" else "82M"
-        if size == "auto":
-            size = "1.7B" if gpu and gpu["free_gib"] >= 6 else "0.6B"
-        required_gib = {"0.6B": 3.5, "1.7B": 6, "82M": 2}.get(size)
+        if requested not in ("qwen3", "kokoro", "chatterbox"):
+            raise RuntimeError("Choose an explicit voice engine for its isolated GPU container")
+        if requested == "chatterbox":
+            size = os.environ.get("STUDIO_CHATTERBOX_SIZE", "auto")
+            if size == "auto":
+                size = "turbo" if gpu and gpu["free_gib"] >= 5 else "nano"
+        else:
+            size = os.environ.get("STUDIO_QWEN_SIZE", "auto") if requested == "qwen3" else "82M"
+            if size == "auto":
+                size = "1.7B" if gpu and gpu["free_gib"] >= 6 else "0.6B"
+        required_gib = {"0.6B": 3.5, "1.7B": 6, "82M": 2, "turbo": 5, "nano": 3}.get(size)
         if required_gib is None or gpu is None or gpu["free_gib"] < required_gib:
             raise RuntimeError(f"No GPU with sufficient memory for {requested} {size}")
         return [{"engine": requested, "size": size, "device": "cuda", "gpu": gpu["index"]}]

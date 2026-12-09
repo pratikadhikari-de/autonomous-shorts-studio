@@ -11,6 +11,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           for f in docker/*.sh; do bash -n "$f"; done
+          docker compose --profile '*' config -q
           docker compose -f compose.gpu.yaml --profile '*' config -q
       - run: docker build --target tools -t studio-tools-ci -f docker/studio.Dockerfile .
       - run: |
