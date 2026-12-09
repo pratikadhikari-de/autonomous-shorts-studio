@@ -21,6 +21,12 @@ class SceneContractTests(unittest.TestCase):
         v = compile_scene(example())
         self.assertIn('id="actor"',v["svg"])
         self.assertIn('id="model-0-actor"',validate_visual(v,"model-0-"))
+    def test_compiles_compact_shapes_without_unused_fields(self):
+        board = example()
+        board["shapes"][0] = {"kind": "group", "id": "actor", "values": []}
+        board["shapes"][1] = {"kind": "circle", "id": "head", "parent": "actor",
+                              "values": [200, 200, 40], "fill": "#ffeeaa"}
+        self.assertIn('r="40" fill="#ffeeaa" stroke="none"', compile_scene(board)["svg"])
     def test_rejects_bad_geometry(self):
         for key,value in (("fill","url(https://evil.invalid)"),("parent","missing"),("values",[0,0,float("nan")]),
                           ("id","floor"),("kind","script"),("values",[0,0,-1])):

@@ -15,15 +15,17 @@ IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,40}")
 PATH = re.compile(r"[Mm][MmLlHhVvCcSsQqTtAaZz0-9eE+.,\-\s]*")
 SHAPE = fields(kind={"enum":list(KINDS)}, id=TEXT, parent=TEXT, values=array(NUM,0,40),
                path=TEXT, fill=TEXT, stroke=TEXT, stroke_width=NUM)
+SHAPE["required"] = ["kind", "id", "values"]
 TYPED = fields(shapes=array(SHAPE,4,50), motions=ART["properties"]["motions"])
 GUIDANCE = (
     "Return JSON shapes and motions, not XML. Canvas is 600 x 850. "
-    "Each shape has kind,id,parent,values,path,fill,stroke,stroke_width. "
-    "IDs are unique; parent is empty for root or an earlier group ID. "
+    "Each shape needs kind, id and values. Use 8–18 shapes for a complete readable shot. "
+    "IDs are unique. Set parent only for a child of an earlier group. "
     "Values by kind: rect [x,y,width,height,rx], circle [cx,cy,r], ellipse [cx,cy,rx,ry], "
     "line [x1,y1,x2,y2], polygon/polyline [x1,y1,x2,y2,...], path/group []. "
-    "Only path uses the path field (SVG path commands starting M); otherwise empty. "
-    "Fill/stroke are #RRGGBB or none. Use groups to move several shapes together. "
+    "Set path only for path shapes (SVG path commands starting M). Use compound paths for detail. "
+    "Set fill or stroke to #RRGGBB for visible paint. Omit unused paints or stroke_width. "
+    "Use groups to move several shapes together. "
     "Draw at least four shapes; motion targets existing visible groups/shapes. "
     "Use x/y/rotate/scale/opacity and once/sway/pulse, with distinct start and end. "
     "Make the subject and environment specific and legible."
@@ -45,14 +47,18 @@ def compile_scene(data):
         parents = {"":root}
         ids = set()
         for shape in shapes:
-            if not isinstance(shape, dict) or set(shape) != set(SHAPE["properties"]):
+            if (not isinstance(shape, dict) or set(SHAPE["required"]) - shape.keys()
+                    or shape.keys() - SHAPE["properties"].keys()):
                 raise ValueError("Invalid shape fields")
-            kind, ident, parent = shape["kind"], shape["id"], shape["parent"]
+            kind, ident, parent = shape["kind"], shape["id"], shape.get("parent", "")
             values = shape["values"]
+            fill, stroke = shape.get("fill", "none"), shape.get("stroke", "none")
+            stroke_width = shape.get("stroke_width", 1)
+            path = shape.get("path", "")
             if kind not in KINDS or not IDENTIFIER.fullmatch(ident) or ident in ids or parent not in parents:
                 raise ValueError("Unknown kind, duplicate ID or parent must be an earlier group")
-            if (not PALETTE.fullmatch(shape["fill"]) or not PALETTE.fullmatch(shape["stroke"])
-                    or not bounded(shape["stroke_width"],0,40)):
+            if (not PALETTE.fullmatch(fill) or not PALETTE.fullmatch(stroke)
+                    or not bounded(stroke_width,0,40)):
                 raise ValueError("Invalid paint")
             if not isinstance(values,list) or not all(bounded(x) for x in values):
                 raise ValueError("Invalid numeric geometry")
@@ -70,13 +76,13 @@ def compile_scene(data):
                         raise ValueError("Negative dimensions")
                     attrs[key] = str(value)
             if kind == "path":
-                if not isinstance(shape["path"],str) or len(shape["path"])>1000 or not PATH.fullmatch(shape["path"]):
+                if not isinstance(path,str) or len(path)>1000 or not PATH.fullmatch(path):
                     raise ValueError("Invalid path")
-                attrs["d"] = shape["path"]
-            elif shape["path"] != "":
+                attrs["d"] = path
+            elif path != "":
                 raise ValueError("Only paths may contain path commands")
             if kind != "group":
-                attrs.update(fill=shape["fill"],stroke=shape["stroke"],**{"stroke-width":str(shape["stroke_width"])})
+                attrs.update(fill=fill,stroke=stroke,**{"stroke-width":str(stroke_width)})
             node = ET.SubElement(parents[parent], "g" if kind=="group" else kind, attrs)
             ids.add(ident)
             if kind == "group":

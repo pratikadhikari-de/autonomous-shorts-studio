@@ -113,7 +113,12 @@ def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000
         response = api("generate", settings, timeout=timeout, record_chunk=record_chunk)
     if record_response:
         record_response(response)
-    result = json.loads(response["response"])
+    try:
+        result = json.loads(response["response"])
+    except json.JSONDecodeError as error:
+        if response.get("done_reason") == "length":
+            raise ValueError("Output token cap reached before completing structured JSON") from error
+        raise
     metrics = {key: value for key, value in response.items()
                if key.endswith("_duration") or key.endswith("_count") or key == "done_reason"}
     if require_gpu:

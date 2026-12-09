@@ -87,6 +87,10 @@ def sample_call(model, prompt, schema, seed, response_path, measurements):
             measurements["ollama"] = metrics
             return data
         finally:
+            if "ollama" not in measurements and response_path.is_file():
+                raw = json.loads(response_path.read_text())
+                measurements["ollama"] = {key: value for key, value in raw.items()
+                                          if key.endswith(("_duration", "_count")) or key == "done_reason"}
             metrics = measurements.get("ollama", {})
             vram = max(vram, metrics.get("gpu_bytes", 0))
             allocated = max(allocated, metrics.get("model_bytes", 0))
@@ -95,13 +99,14 @@ def sample_call(model, prompt, schema, seed, response_path, measurements):
                                 ollama_allocation_gpu_percent=round(100*vram/allocated, 1) if allocated else None)
 
 
-def generate(root, models, briefs=BRIEFS):
+def generate(root, models, briefs=BRIEFS, *, max_attempts=RETRIES):
     root.mkdir(parents=True, exist_ok=True)
     tags = {row["name"]:row for row in api("tags")["models"]}
     settings = {"models":models,"digests":{tag:tags.get(tag,{}).get("digest") for tag in models},
-                "briefs":briefs,"context":CONTEXT,"tokens":TOKENS,"attempts":RETRIES,
+                "briefs":briefs,"context":CONTEXT,"tokens":TOKENS,"attempts":max_attempts,
                 "ollama_version":api("version")["version"], "fps":FPS, "seconds":SECONDS,
-                "sampling":SAMPLING, "timeout_seconds":TIMEOUT, "renderer":"hyperframes"}
+                "sampling":SAMPLING, "timeout_seconds":TIMEOUT, "renderer":"hyperframes",
+                "contracts":{"svg":ART,"typed":TYPED}, "guidance":{"svg":SVG_GUIDANCE,"typed":GUIDANCE}}
     config = root/"experiment.json"
     if config.exists() and json.loads(config.read_text()) != json.loads(json.dumps(settings)):
         raise ValueError("Benchmark configuration changed; use a new directory")
@@ -130,7 +135,7 @@ def generate(root, models, briefs=BRIEFS):
                         continue
                     recorded = trial/"attempts.json"
                     attempts = json.loads(recorded.read_text()) if recorded.exists() else []
-                    for attempt in range(len(attempts)+1,RETRIES+1):
+                    for attempt in range(len(attempts)+1,max_attempts+1):
                         if attempts and attempts[-1]["status"] == "VALID":
                             break
                         feedback = ("Previous response rejected: " + attempts[-1]["reason"]
@@ -259,9 +264,10 @@ if __name__=="__main__":
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--models",nargs="+",default=["qwen3:8b","qwen3.8:27b","qwen3-coder:30b"])
     p.add_argument("--briefs",type=int,choices=range(1,len(BRIEFS)+1),default=len(BRIEFS))
+    p.add_argument("--attempts",type=int,choices=range(1,RETRIES+1),default=RETRIES)
     a=p.parse_args()
     if a.stage=="generate":
-        generate(a.output,a.models,BRIEFS[:a.briefs])
+        generate(a.output,a.models,BRIEFS[:a.briefs],max_attempts=a.attempts)
     elif a.stage=="render":
         render(a.output)
     else:
