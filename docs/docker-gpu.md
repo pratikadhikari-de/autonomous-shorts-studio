@@ -60,7 +60,7 @@ Failed completed trials are retained, not silently retried; use a new run direct
 
 ```bash
 bash docker/produce.sh butterfly 45 qwen3:8b
-STUDIO_SCENE_CONTRACT=typed STUDIO_DIRECTOR_DIRECTORY=output/creative/typed-trial bash docker/autonomous.sh 'A funny robot loses its own instruction manual' 20
+STUDIO_DIRECTOR_COMEDY=1 STUDIO_SCENE_CONTRACT=typed STUDIO_DIRECTOR_DIRECTORY=output/creative/typed-trial bash docker/autonomous.sh 'Character comedy about a misunderstanding between two speakers' 20
 ```
 
 The first is the previously supervised-style baseline. The second is experimental. Use svg instead of typed to compare the original interface. Set STUDIO_WRITER_MODEL, STUDIO_SCENE_MODEL or STUDIO_REVIEW_MODEL to select an installed model. STUDIO_QWEN_SIZE=auto uses available VRAM. All major GPU stages run serially; the wrapper lock prevents overlapping wrapper jobs. The renderer requires a validated speech checkpoint and cannot load a speech model. Manual Compose commands bypass the wrapper lock.

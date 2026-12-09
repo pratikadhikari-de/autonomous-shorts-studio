@@ -4,18 +4,16 @@
 
 The studio asks local LLMs sequentially to write pitches, score the pitches and direct the storyboard. The review scores originality, opening hook, setup, escalation, punchline, visual humor and feasibility. Prior titles and premises inform the reviewer. A normalized title and dialogue filter also checks completed and prepared episodes. Reviewer judgments and candidates are stored alongside selected boards under `output/creative/`.
 
-The storyboard uses two actor slots, a setting, a short caption line and a motion for each beat. An empty line marks a deliberate silent beat. The renderer compiles the storyboard into deterministic SVG and GSAP. Measured speech duration sets scene timing and the caption remains on screen for at least 2.4 seconds. The speech worker exits before the render begins. Lemo contributes synthesized effects, caption box inspection and speech verification.
+The generated-story route accepts a topic and duration. Comedy mode asks the installed writer for three pitches, scores them against the brief and past premises, and records the model's selection. Each beat includes a caption line, a voice and performance direction, sound effect, and an animation brief. An empty line marks a deliberate silent beat. The scene model supplies geometry and motion as raw SVG or typed data. The typed compiler emits bounded SVG and the same GSAP animation format used by the raw contract. Measured speech duration sets scene timing and the caption remains on screen for at least 2.4 seconds. The speech worker exits before rendering. Lemo supplies synthesized effects, caption box inspection and speech verification.
 
 ## Animation capabilities
 
 | Capability | Reusable implementation |
 | --- | --- |
-| Dialogue | Office background, human and robot rigs, speaker movement and mouth pulses |
-| Slapstick | Stage background, the same character rigs, jumps, falls, spins and dodges |
-| Absurd objects | Kitchen background, toaster and plug rigs with the same motion and timing contract |
-| Reactions | Surprise scaling, thinking tilt, action sounds |
-| Camera | Focused push-in on a thinking or surprised character |
-| Audio | Two voice personas, procedural music and action cues from Lemo |
+| Generated art | Shapes, paths, groups, gradients in raw SVG, typed geometry and paint |
+| Generated motion | Horizontal and vertical movement, rotation, scaling and opacity, with one-way and repeating motion |
+| Legacy demo rigs | Office dialogue, stage slapstick and kitchen object rigs, with mouth pulses, reactions and camera push-in |
+| Audio | Scene-specific Qwen CustomVoice casting and delivery, procedural music and action cues from Lemo |
 | Readability | High contrast captions within the portrait safe area, checked in Chrome |
 | Output | 1080 × 1920, 30 FPS, H.264/AAC, a full decode and three frames for review |
 

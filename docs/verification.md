@@ -102,5 +102,9 @@ The local integration preserves both Git histories and adopts the exact tree of 
 | Default build network | FAIL | `tools-build.log` records DNS failure resolving PyPI from a Docker build stage. The opt-in host build network resolved it. |
 | Offline tools, tests, and HTML preparation | PASS | `regression.log` records 26 tests and an offline storyboard compile. `regression-updated.log` records 27 tests including benchmark resume coverage. |
 | Strict MkDocs and local HTTP | PASS | Strict builds ran in the tools container. The docs service returned HTTP 200 on `127.0.0.1:8000` using the existing Docker bridge. The default Compose network failed because the daemon's address pools were exhausted. |
+| Speech and renderer image builds | PASS | `worker-build.log` records both image builds. Container version checks reported PyTorch and TorchAudio 2.8.0+cu128, Qwen3-TTS 0.1.1, Transformers 4.57.3, HyperFrames 0.10.28, Chromium 156 and FFprobe 5.1.9. |
+| First structured scene request | FAIL | `qwen3:8b` Q4_K_M offloaded 37/37 layers and timed out after 480.984 seconds on the first raw SVG brief. The sampled runner peak was 5,375.7 MiB RSS, and NVML sampled 6,099 MiB device-wide VRAM. Ollama reported 6,194,766,806 bytes allocated on the GPU. |
 
-Build and benchmark results are recorded independently of the earlier supervised video.
+During the failed request, the workstation was on AC and the GPU stayed in P8 at 210 MHz with about 7 W draw. NVIDIA reported an enforced 15 W ceiling against a requested 115 W. Switching temporarily to Ubuntu's performance profile made no measurable clock difference. The original power-saver profile was restored. The source of the enforced cap remains unverified. [NVIDIA clock and power fields](https://docs.nvidia.com/deploy/nvidia-smi/index.html)
+
+The streaming benchmark saves partial model output on interrupted requests. Build and benchmark results are recorded independently of the earlier supervised video.
