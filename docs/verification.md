@@ -89,3 +89,5 @@ Remote GitHub Actions run [48318911465](https://github.com/pratikadhikari-de/aut
 | Autonomous final production and publication | NO-GO; publishing disabled |
 
 Do not treat the earlier GPU video evidence as validation of the revised Docker images. The approved experiment is intended to identify the best model and scene interface, not to assume one. No upstream source modifications were made.
+
+**Follow-up CI evidence:** [run 48319682155](https://github.com/pratikadhikari-de/autonomous-shorts-studio/actions/runs/48319682155) at c7a68c71 passed 26/26 unit tests, both Compose configuration checks, shell syntax, tools image build, offline compilation and strict MkDocs. This verifies the container-only offline path. The CUDA image and benchmark gates above remain pending. The final evidence-only follow-up makes the bootstrap GPU query explicit; that command still needs the target GPU.
