@@ -20,3 +20,6 @@ voices
 *.pkl
 client_secrets.json
 hardware-plan.json
+
+third_party/omniroute
+.env.*

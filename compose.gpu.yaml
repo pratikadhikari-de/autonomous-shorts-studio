@@ -41,6 +41,7 @@ x-gpu: &gpu
 
 services:
   ollama:
+    profiles: [jobs]
     image: *ollama-image
     pull_policy: never
     network_mode: none
@@ -220,3 +221,100 @@ services:
       TRANSFORMERS_OFFLINE: "0"
     profiles: [acquire]
     command: ["python", "fetch_models.py", "chatterbox"]
+
+  # API-first services use a separate internal network; only the gateway has egress.
+  redis:
+    image: redis:8.6.5-alpine
+    profiles: [api]
+    restart: unless-stopped
+    networks: [api_private]
+    volumes: [omniroute-redis:/data]
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  omniroute:
+    image: cheaperinference/omniroute:3.8.55
+    profiles: [api]
+    restart: unless-stopped
+    stop_grace_period: 40s
+    ports: ["127.0.0.1:20128:20128"]
+    networks: [api_private, gateway_egress]
+    environment:
+      DATA_DIR: /app/data
+      REDIS_URL: redis://redis:6379
+      REQUIRE_API_KEY: "true"
+      INITIAL_PASSWORD: "${OMNIROUTE_INITIAL_PASSWORD:-}"
+      JWT_SECRET: "${OMNIROUTE_JWT_SECRET:-}"
+      STORAGE_ENCRYPTION_KEY: "${OMNIROUTE_STORAGE_ENCRYPTION_KEY:-}"
+      OMNIROUTE_MEMORY_MB: "1024"
+      OMNIROUTE_AUTO_FREE_FALLBACK_TO_FULL_POOL: "false"
+      ARENA_ELO_SYNC_ENABLED: "true"
+      COMBO_JEV_STRATEGY_ENABLED: "false"
+      COMBO_DECISION_ROUTER_ENABLED: "false"
+    volumes: [omniroute-data:/app/data]
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "healthcheck.mjs"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 2g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  api-writer:
+    image: autonomous-shorts-studio-tools:local
+    pull_policy: never
+    profiles: [api]
+    working_dir: /studio
+    read_only: true
+    init: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    networks: [api_private]
+    environment:
+      STUDIO_INFERENCE_BACKEND: omniroute
+      STUDIO_OMNIROUTE_API_KEY: "${STUDIO_OMNIROUTE_API_KEY:-}"
+      STUDIO_OMNIROUTE_POLICY_KEY: "${STUDIO_OMNIROUTE_POLICY_KEY:-}"
+      STUDIO_OMNIROUTE_JSON_MODE: "${STUDIO_OMNIROUTE_JSON_MODE:-prompt}"
+      STUDIO_LOCAL_VOICE: "${STUDIO_LOCAL_VOICE:-kokoro}"
+      STUDIO_QWEN_SIZE: "${STUDIO_QWEN_SIZE:-1.7B}"
+      STUDIO_SCENE_CONTRACT: "${STUDIO_SCENE_CONTRACT:-typed}"
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes: ["./output:/studio/output"]
+    depends_on:
+      omniroute:
+        condition: service_healthy
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  renderer-cpu:
+    <<: *studio
+    image: autonomous-shorts-studio-renderer:local
+    profiles: [api]
+    network_mode: none
+    shm_size: 1g
+    environment:
+      <<: *studio-env
+      STUDIO_REQUIRE_GPU: "0"
+      STUDIO_GPU_ENCODING: "0"
+      STUDIO_RENDER_ONLY: "1"
+
+networks:
+  api_private:
+    internal: true
+  gateway_egress: {}
+
+volumes:
+  omniroute-data: {}
+  omniroute-redis: {}

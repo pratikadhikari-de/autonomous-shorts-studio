@@ -19,3 +19,7 @@
 [submodule "third_party/lemo-opuscar"]
 	path = third_party/lemo-opuscar
 	url = https://github.com/lemomo-ai/lemo-opuscar.git
+
+[submodule "third_party/omniroute"]
+	path = third_party/omniroute
+	url = https://github.com/cheaper-inference/OmniRoute.git

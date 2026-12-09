@@ -12,3 +12,6 @@ hardware-plan.json
 voices/
 
 site/
+
+.env.*
+!.env.example
