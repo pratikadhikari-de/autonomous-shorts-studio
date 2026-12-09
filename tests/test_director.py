@@ -30,6 +30,7 @@ class DirectorTests(unittest.TestCase):
 
     def test_resume_and_model_unload(self):
         with (tempfile.TemporaryDirectory() as tmp,
+              patch.dict("os.environ", {"STUDIO_INFERENCE_BACKEND": "ollama", "STUDIO_SCENE_CONTRACT": "svg"}),
               patch("director.voice_size", return_value="1.7B"),
               patch("director.api", return_value=TAGS),
               patch("director.unload") as unload):

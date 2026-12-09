@@ -225,13 +225,14 @@ services:
   # API-first services use a separate internal network; only the gateway has egress.
   redis:
     image: redis:8.6.5-alpine
+    user: redis
     profiles: [api]
     restart: unless-stopped
     networks: [api_private]
     volumes: [omniroute-redis:/data]
     command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "test \"$$(redis-cli --raw ping)\" = PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -313,11 +314,18 @@ services:
       STUDIO_REQUIRE_GPU: "0"
       STUDIO_GPU_ENCODING: "0"
       STUDIO_RENDER_ONLY: "1"
+      PRODUCER_ENABLE_STREAMING_ENCODE: "false"
 
 networks:
   api_private:
     internal: true
-  gateway_egress: {}
+    ipam:
+      config:
+        - subnet: "${STUDIO_API_PRIVATE_SUBNET:-10.201.28.0/28}"
+  gateway_egress:
+    ipam:
+      config:
+        - subnet: "${STUDIO_GATEWAY_EGRESS_SUBNET:-10.201.28.16/28}"
 
 volumes:
   omniroute-data: {}
