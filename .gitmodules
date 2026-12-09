@@ -1,0 +1,9 @@
+[submodule "third_party/hyperframes"]
+	path = third_party/hyperframes
+	url = https://github.com/heygen-com/hyperframes.git
+[submodule "third_party/kokoro"]
+	path = third_party/kokoro
+	url = https://github.com/hexgrad/kokoro.git
+[submodule "third_party/shortube"]
+	path = third_party/shortube
+	url = https://github.com/alimaandev/shortube.git

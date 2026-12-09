@@ -1,0 +1,7 @@
+.venv/
+node_modules/
+output/
+.env
+*.pkl
+client_secrets.json
+__pycache__/

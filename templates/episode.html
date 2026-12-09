@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>%%TITLE%%</title>
+<script src="gsap.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;width:1080px;height:1920px;overflow:hidden;font-family:Arial,sans-serif;background:#f8e9ca;color:#17233a}
+.scene{position:absolute;inset:0;opacity:0;background:#f8e9ca}
+.setting{position:absolute;top:200px;width:100%;text-align:center;font-size:56px;letter-spacing:8px;font-weight:bold}
+.floor{position:absolute;top:1200px;background:#d3b98f;height:720px;width:100%}
+.cast{position:absolute;top:740px;width:100%;display:flex;justify-content:space-evenly;align-items:center}
+.person,.robot{display:grid;place-items:center;width:340px;height:420px;font-size:110px;border:12px solid #17233a;opacity:.65}
+.person{background:#ffb66c;border-radius:48% 48% 30% 30%}
+.robot{background:#80b8bc;border-radius:45px}
+.active{opacity:1}
+.caption{position:absolute;top:1320px;left:100px;width:880px;text-align:center;font-size:72px;font-weight:bold;line-height:1.15;background:white;padding:36px;border-radius:30px}
+</style></head>
+<body><main id="root" data-composition-id="main" data-start="0" data-duration="%%DURATION%%" data-width="1080" data-height="1920">
+%%SCENES%%
+%%AUDIO%%
+</main><script>
+window.__timelines=window.__timelines||{};
+const tl=gsap.timeline({paused:true});
+%%TIMELINE%%
+window.__timelines.main=tl;
+</script></body></html>
