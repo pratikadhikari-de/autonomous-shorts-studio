@@ -2,14 +2,19 @@
 FROM python:3.12.16-slim-bookworm AS core
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /studio
+
+FROM scratch AS source
+WORKDIR /studio
 COPY *.py ./
 COPY templates ./templates
 COPY tests ./tests
 COPY docs ./docs
-COPY mkdocs.yml requirements-docs.txt requirements-verify.txt ./
+COPY mkdocs.yml ./
 
 FROM core AS tools
+COPY requirements-docs.txt ./
 RUN python -m pip install --no-cache-dir -r requirements-docs.txt
+COPY --from=source /studio ./
 
 FROM node:24.21.0-bookworm-slim AS web-build
 ENV DEBIAN_FRONTEND=noninteractive PUPPETEER_SKIP_DOWNLOAD=1 HYPERFRAMES_NO_TELEMETRY=1
@@ -31,10 +36,12 @@ ENV DEBIAN_FRONTEND=noninteractive STUDIO_TOOLS_PYTHON=/usr/local/bin/python \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         chromium ffmpeg fonts-dejavu-core procps util-linux libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
+COPY requirements-verify.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-verify.txt
 COPY --from=web-build /usr/local/bin/node /usr/local/bin/node
 COPY --from=web-build /studio/node_modules ./node_modules
 COPY --from=web-build /studio/third_party ./third_party
-RUN python -m pip install --no-cache-dir -r requirements-verify.txt
+COPY --from=source /studio ./
 
 FROM pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime AS speech
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 STUDIO_VENVS=/opt/studio-venvs

@@ -29,7 +29,7 @@ x-studio: &studio
     HF_HUB_OFFLINE: "1"
     TRANSFORMERS_OFFLINE: "1"
     PYTHONDONTWRITEBYTECODE: "1"
-    WHISPER_MODEL: /studio/.cache/whisper-base.en
+    WHISPER_MODEL: "${STUDIO_WHISPER_MODEL:-/studio/.cache/whisper-base.en}"
   volumes:
     - ./output:/studio/output
     - ./.cache:/studio/.cache
@@ -59,6 +59,7 @@ services:
     image: *ollama-image
     pull_policy: never
     profiles: [acquire]
+    network_mode: "${STUDIO_ACQUIRE_NETWORK:-bridge}"
     environment: *ollama-env
     volumes:
       - ${STUDIO_OLLAMA_MODELS:-./.cache/ollama/models}:/models
@@ -81,6 +82,7 @@ services:
     build:
       context: .
       dockerfile: docker/studio.Dockerfile
+      network: "${STUDIO_BUILD_NETWORK:-default}"
       target: tools
     network_mode: none
     profiles: [tools]
@@ -90,6 +92,7 @@ services:
     <<: *studio
     image: autonomous-shorts-studio-tools:local
     profiles: [tools]
+    network_mode: bridge
     ports: ["127.0.0.1:8000:8000"]
     command: ["python", "-m", "mkdocs", "serve", "-a", "0.0.0.0:8000"]
 
@@ -120,6 +123,7 @@ services:
     build:
       context: .
       dockerfile: docker/studio.Dockerfile
+      network: "${STUDIO_BUILD_NETWORK:-default}"
       target: speech
     network_mode: none
     profiles: [jobs]
@@ -130,6 +134,7 @@ services:
     build:
       context: .
       dockerfile: docker/studio.Dockerfile
+      network: "${STUDIO_BUILD_NETWORK:-default}"
       target: renderer
     network_mode: none
     shm_size: 1g
@@ -156,6 +161,7 @@ services:
     build:
       context: .
       dockerfile: docker/studio.Dockerfile
+      network: "${STUDIO_BUILD_NETWORK:-default}"
       target: kokoro
     network_mode: none
     profiles: [optional]
@@ -166,6 +172,7 @@ services:
     build:
       context: .
       dockerfile: docker/studio.Dockerfile
+      network: "${STUDIO_BUILD_NETWORK:-default}"
       target: chatterbox
     network_mode: none
     profiles: [optional]
@@ -173,6 +180,7 @@ services:
   acquire-speech:
     <<: *studio
     image: autonomous-shorts-studio-speech:local
+    network_mode: "${STUDIO_ACQUIRE_NETWORK:-bridge}"
     environment:
       <<: *studio-env
       HF_HUB_OFFLINE: "0"
@@ -183,6 +191,7 @@ services:
   acquire-asr:
     <<: *studio
     image: autonomous-shorts-studio-renderer:local
+    network_mode: "${STUDIO_ACQUIRE_NETWORK:-bridge}"
     environment:
       <<: *studio-env
       HF_HUB_OFFLINE: "0"
@@ -193,6 +202,7 @@ services:
   acquire-kokoro:
     <<: *studio
     image: autonomous-shorts-studio-kokoro:local
+    network_mode: "${STUDIO_ACQUIRE_NETWORK:-bridge}"
     environment:
       <<: *studio-env
       HF_HUB_OFFLINE: "0"
@@ -203,6 +213,7 @@ services:
   acquire-chatterbox:
     <<: *studio
     image: autonomous-shorts-studio-chatterbox:local
+    network_mode: "${STUDIO_ACQUIRE_NETWORK:-bridge}"
     environment:
       <<: *studio-env
       HF_HUB_OFFLINE: "0"
