@@ -129,9 +129,14 @@ def render_speech(story, path, requested):
     if marker.is_file():
         try:
             voice = json.loads(marker.read_text())
-            if (any(all(voice.get(key) == candidate[key] for key in ("engine", "size", "device"))
-                    for candidate in candidates) and
-                    all(digest(checkpoint / filename) == expected
+            expected_size = os.environ.get("STUDIO_QWEN_SIZE", "auto")
+            compatible = (voice.get("engine") == requested and
+                          (requested != "qwen3" or expected_size == "auto" or voice.get("size") == expected_size))
+            expected_files = {f"voice{i}.wav" for i, scene in enumerate(story["scenes"]) if scene["line"]}
+            if ((compatible if render_only else any(all(voice.get(key) == candidate[key]
+                    for key in ("engine", "size", "device")) for candidate in candidates))
+                    and set(voice["sha256"]) == expected_files
+                    and all(digest(checkpoint / filename) == expected
                         for filename, expected in voice["sha256"].items())):
                 return checkpoint, audio_lengths(story, checkpoint)
         except (OSError, KeyError, TypeError, ValueError, EOFError):
@@ -243,8 +248,12 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
             if ((story.get("style") != "generated" or (path / "review-board.jpg").is_file())
                     and published["sha256"] == digest(video) and published["renderer"] == renderer
                     and published.get("composition_revision") == revision
-                    and any(all(backend.get(key) == voice[key] for key in ("engine", "size", "device"))
-                            for voice in voice_candidates(speech))):
+                    and (backend.get("engine") == speech
+                         and (speech != "qwen3" or os.environ.get("STUDIO_QWEN_SIZE", "auto") in
+                              ("auto", backend.get("size")))
+                         if os.environ.get("STUDIO_RENDER_ONLY") == "1"
+                         else any(all(backend.get(key) == voice[key] for key in ("engine", "size", "device"))
+                                  for voice in voice_candidates(speech)))):
                 print("Verified existing render:", path, flush=True)
                 return path
         except (OSError, KeyError, ValueError):

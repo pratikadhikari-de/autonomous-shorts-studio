@@ -19,7 +19,7 @@ else
   echo "Cannot inspect Docker storage from host; check free space before building." >&2
 fi
 # Explicit online build/acquisition; actual production jobs have no network.
-"${compose[@]}" pull ollama
+docker pull ollama/ollama:0.40.13@sha256:b2f0122c476bc9fe7ce679d8bb4bd555351e25e2554eefb156f61cb0a89cf429
 "${compose[@]}" run --rm --no-deps -T --entrypoint nvidia-smi ollama
 "${compose[@]}" build tools
 "${compose[@]}" run --rm -T tools python -m unittest discover -s tests -v

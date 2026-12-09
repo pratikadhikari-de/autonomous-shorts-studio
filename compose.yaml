@@ -24,6 +24,7 @@ services:
       - ./animation.py:/studio/animation.py:ro
       - ./monarch.py:/studio/monarch.py:ro
       - ./generated_art.py:/studio/generated_art.py:ro
+      - ./scene_contract.py:/studio/scene_contract.py:ro
       - ./director.py:/studio/director.py:ro
       - ./templates:/studio/templates:ro
       - ./tests:/studio/tests:ro
