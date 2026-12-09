@@ -1,20 +1,26 @@
-"""Glue code only: upstream Shortube, Kokoro and HyperFrames."""
+"""Serial local production and recovery from validated episode artifacts."""
 import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
 import hashlib
-import html
 import json
+import math
+import os
 from pathlib import Path
+import re
 import shutil
-import subprocess
+import signal
 import sys
 import time
-import os
-import urllib.request
-from hardware import probe, select
 
-ROOT = Path(__file__).resolve().parent
+from animation import render_html
+from creative import ACTIONS, MODES, api, choose_model, develop, write_json
+from hardware import ROOT, probe, select
+from media import (audio_lengths, digest, export_captions, mix, render, run_job, runtime_env,
+                   timeline, verify, verify_asr, verify_readability, verify_sync)
+
 OUT = ROOT / "output"
-ACTIONS = {"talk", "jump", "shock", "think"}
 DEMO = {"title": "The office robot", "scenes": [
     {"speaker": "human", "action": "talk", "line": "Can you make my job easier?"},
     {"speaker": "robot", "action": "think", "line": "Certainly. I have deleted your calendar."},
@@ -23,10 +29,15 @@ DEMO = {"title": "The office robot", "scenes": [
 
 
 def validate(story):
-    if not isinstance(story, dict) or set(story) != {"title", "scenes"}:
+    if (not isinstance(story, dict) or not {"title", "scenes"} <= story.keys()
+            or story.keys() - {"title", "scenes", "style", "premise"}):
         raise ValueError("Invalid story fields")
-    if not isinstance(story["title"], str) or not 1 <= len(story["title"]) <= 90:
+    if not isinstance(story["title"], str) or not story["title"].strip() or len(story["title"]) > 90:
         raise ValueError("Invalid title")
+    if story.get("style", "dialogue") not in tuple(MODES):
+        raise ValueError("Unknown animation style")
+    if "premise" in story and (not isinstance(story["premise"], str) or len(story["premise"]) > 1200):
+        raise ValueError("Invalid premise")
     scenes = story["scenes"]
     if not isinstance(scenes, list) or not 3 <= len(scenes) <= 6:
         raise ValueError("Expected 3-6 scenes")
@@ -35,154 +46,279 @@ def validate(story):
             raise ValueError("Invalid scene")
         if s["speaker"] not in ("human", "robot") or s["action"] not in ACTIONS:
             raise ValueError("Unknown animation capability")
-        if not isinstance(s["line"], str) or not 1 <= len(s["line"]) <= 100:
+        if not isinstance(s["line"], str) or len(s["line"]) > 100 or (s["line"] and not s["line"].strip()):
             raise ValueError("Invalid dialogue")
+    if not any(scene["line"] for scene in scenes):
+        raise ValueError("Expected at least one spoken line")
     return story
 
 
-def generate(model):
-    sys.path.insert(0, str(ROOT / "third_party/shortube"))
-    from shortube.llm import create_llm
-    recent = []
-    for path in sorted(OUT.glob("*/story.json"), key=lambda p: p.stat().st_mtime)[-20:]:
-        recent.append(json.loads(path.read_text())["title"])
-    return validate(create_llm(provider="ollama", model=model).generate_json(
-        "Write original English visual comedy. Output JSON only. No real people. "
-        "Fields: title, scenes (3-6 objects with speaker human or robot, action "
-        "talk/jump/shock/think, line <=100 characters). Strong final punchline.",
-        "Invent an original short. Avoid these previous titles: " + json.dumps(recent),
-        max_tokens=1200))
-
-
-def legacy_speech(scene, path, pipeline):
-    import numpy as np
-    import soundfile as sf
-    voice = "af_heart" if scene["speaker"] == "human" else "am_michael"
-    chunks = [a.numpy() if hasattr(a, "numpy") else a
-              for _, _, a in pipeline(scene["line"], voice=voice)]
-    if not chunks:
-        raise RuntimeError("Empty narration")
-    audio = np.concatenate(chunks)
-    sf.write(path, audio, 24000)
-    return len(audio) / 24000
-
 
 def compile_html(story, durations, audio):
-    sections, commands, tracks = [], [], []
-    t = 0.0
-    for i, (s, d) in enumerate(zip(story["scenes"], durations)):
-        who, act = s["speaker"], s["action"]
-        sections.append(f'<section id="s{i}" class="scene"><div class="setting">THE OFFICE</div>'
-                        '<div class="floor"></div>'
-                        f'<div class="cast"><div class="person {"active" if who=="human" else ""}">:)</div>'
-                        f'<div class="robot {"active" if who=="robot" else ""}">[••]</div></div>'
-                        f'<div class="caption">{html.escape(s["line"])}</div></section>')
-        commands += [f'tl.set("#s{i}", {{opacity:1}}, {t});',
-                     f'tl.set("#s{i}", {{opacity:0}}, {t+d});']
-        y, rot = (-180, 0) if act == "jump" else (0, 12 if act=="shock" else -5)
-        target = f"#s{i} ." + ("person" if who=="human" else "robot")
-        commands.append(f'tl.to("{target}", {{y:{y},rotation:{rot},duration:0.35,yoyo:true,repeat:3}}, {t});')
-        if audio:
-            tracks.append(f'<audio id="a{i}" class="clip" src="voice{i}.wav" data-start="{t}" '
-                          f'data-duration="{d-0.65}" data-track-index="1"></audio>')
-        t += d
-    template = (ROOT / "templates/episode.html").read_text()
-    for k, v in {"TITLE":html.escape(story["title"]), "DURATION":str(t),
-                 "SCENES":"".join(sections), "AUDIO":"".join(tracks),
-                 "TIMELINE":"\n".join(commands)}.items():
-        template = template.replace("%%"+k+"%%", v)
-    return template
+    validate(story)
+    if (len(durations) != len(story["scenes"])
+            or any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0.65
+                   for value in durations)):
+        raise ValueError("Invalid scene durations")
+    lengths = [duration - .65 if audio and scene["line"] else 0
+               for scene, duration in zip(story["scenes"], durations)]
+    return render_html(story, [float(duration) for duration in durations], lengths)
 
 
-def unload_llm(model):
-    # The local Ollama API releases the model before speech inference.
-    from shortube.config import get_settings
-    url = get_settings().ollama_base_url.rstrip("/") + "/api/generate"
-    req = urllib.request.Request(url, data=json.dumps(
-        {"model":model, "keep_alive":0}).encode(), headers={"Content-Type":"application/json"})
-    with urllib.request.urlopen(req, timeout=60) as response:
-        response.read()
+@contextmanager
+def production_lock():
+    OUT.mkdir(exist_ok=True)
+    with (OUT / ".production.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError("Another studio production process is active") from error
+        yield
 
 
-def generate_and_unload(model):
-    try:
-        return generate(model)
-    finally:
-        unload_llm(model)
+def voice_candidates(requested):
+    if requested == "kokoro":
+        return [{"engine": "kokoro", "size": "82M", "device": "cpu"}]
+    plan = select(probe())
+    available = plan["voices"]
+    if requested == "auto":
+        return available
+    match = [voice for voice in available if voice["engine"] == requested]
+    if not match:
+        raise RuntimeError(f"No {requested} speech profile fits the current hardware")
+    return match
 
 
-def render_speech(path, plan):
+def render_speech(story, path, requested):
+    checkpoint = path / "speech"
+    marker = checkpoint / "voice-backend.json"
+    if marker.is_file():
+        try:
+            voice = json.loads(marker.read_text())
+            if (requested in ("auto", voice["engine"]) and
+                    all(digest(checkpoint / filename) == expected
+                        for filename, expected in voice["sha256"].items())):
+                return checkpoint, audio_lengths(story, checkpoint)
+        except (OSError, KeyError, TypeError, ValueError, EOFError):
+            pass
     errors = []
-    for voice in plan["voices"]:
+    for voice in voice_candidates(requested):
         engine = voice["engine"]
         py = ROOT / ".venvs" / engine / "bin/python"
         if not py.exists():
+            errors.append({"voice": voice, "reason": "environment missing"})
             continue
-        env = os.environ.copy()
-        env["CUDA_VISIBLE_DEVICES"] = str(voice["gpu"]) if voice["device"]=="cuda" else ""
-        cmd = [str(py), str(ROOT / "voice_worker.py"), engine, voice["size"], voice["device"], str(path)]
+        attempt = path / f".speech-{time.time_ns()}-{engine}"
+        attempt.mkdir()
+        shutil.copyfile(path / "story.json", attempt / "story.json")
+        env = runtime_env()
+        env["CUDA_VISIBLE_DEVICES"] = str(voice["gpu"]) if voice["device"] == "cuda" else ""
+        cmd = [str(py), str(ROOT / "voice_worker.py"), engine, voice["size"], voice["device"], str(attempt)]
         if (ROOT / "voices").is_dir():
             cmd += ["--reference-dir", str(ROOT / "voices")]
         try:
-            subprocess.run(cmd, check=True, env=env, timeout=3600)
-            durations = json.loads((path / "durations.json").read_text())
-            (path / "voice-backend.json").write_text(json.dumps(voice, indent=2))
-            return durations
-        except (subprocess.SubprocessError, OSError, ValueError) as exc:
-            errors.append(f"{engine}/{voice['size']}: {exc}")
-            print(errors[-1], file=sys.stderr)
-    raise RuntimeError("No eligible voice backend succeeded: " + "; ".join(errors))
+            stats = run_job(cmd, attempt / "worker.log", env=env, timeout=1800, measure=True)
+            measured = audio_lengths(story, attempt)
+            claimed = json.loads((attempt / "durations.json").read_text())
+            if (len(claimed) != len(measured) or any(
+                    type(a) not in (int, float) or not math.isfinite(a) or abs(a - b) > .02
+                    for a, b in zip(claimed, measured))):
+                raise ValueError("Duration manifest disagrees with WAV files")
+            metrics = json.loads((attempt / "speech-metrics.json").read_text())
+            write_json(attempt / marker.name, {**voice, "fallbacks": errors, "worker_exited": True,
+                                              "run": stats, "metrics": metrics,
+                                              "sha256": {file.name: digest(file)
+                                                         for file in attempt.glob("voice*.wav")}})
+            if checkpoint.exists():
+                checkpoint.rename(path / f".speech-previous-{time.time_ns()}")
+            attempt.rename(checkpoint)
+            return checkpoint, measured
+        except (OSError, RuntimeError, ValueError, EOFError) as error:
+            errors.append({"voice": voice, "reason": str(error)})
+            write_json(path / "speech-failures.json", errors)
+    raise RuntimeError(f"No speech backend succeeded: {errors}")
 
 
-def produce(story, prepare_only=False):
+def manifest(path, story, checked, renderer, revision, channel=None, schedule=None):
+    if channel and not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel):
+        raise ValueError("Expected a YouTube channel ID beginning with UC")
+    if schedule:
+        when = datetime.fromisoformat(schedule.replace("Z", "+00:00"))
+        if when.tzinfo is None or when <= datetime.now(timezone.utc):
+            raise ValueError("Use a future ISO 8601 timestamp with timezone")
+        if not channel:
+            raise ValueError("A proposed schedule requires a channel ID")
+        schedule = when.astimezone(timezone.utc).isoformat()
+    write_json(path / "publication.json", {"status": "dry-run", "authorized": False,
+               "title": story["title"], "description": story.get("premise", ""),
+               "tags": ["animation", "comedy", "shorts"], "file": "short.mp4",
+               "sha256": checked["sha256"], "privacy": "private", "publish_at": schedule,
+               "channel_id": channel, "channel_verified": False,
+               "renderer": renderer, "composition_revision": revision})
+
+
+def produce(story, prepare_only=False, *, stage="render", speech="kokoro", renderer="hyperframes",
+            workers=1, creative_session=None):
     validate(story)
     canonical = json.dumps(story, sort_keys=True, ensure_ascii=False)
     ident = hashlib.sha256(canonical.encode()).hexdigest()[:20]
     path = OUT / ident
     path.mkdir(parents=True, exist_ok=True)
-    if (path / "publication.json").exists() and not prepare_only:
-        print("Already rendered:", path)
-        return
-    (path / "story.json").write_text(canonical)
-    durations = [4.0] * len(story["scenes"])
-    if not prepare_only:
-        durations = render_speech(path, select(probe()))
-        shutil.copyfile(ROOT / "node_modules/gsap/dist/gsap.min.js", path / "gsap.min.js")
-    (path / "index.html").write_text(compile_html(story, durations, not prepare_only))
+    write_json(path / "story.json", story)
+    if creative_session:
+        write_json(path / "creative-session.json", {"directory": str(creative_session)})
     if prepare_only:
-        print("Scene compiled:", path)
-        return
-    cli = ROOT / "third_party/hyperframes/packages/cli/bin/hyperframes.mjs"
-    subprocess.run(["node", str(cli), "render", "--output", str(path / "short.mp4")],
-                   cwd=path, check=True)
-    if not (path / "short.mp4").stat().st_size:
-        raise RuntimeError("Empty render")
-    (path / "publication.json").write_text(json.dumps(
-        {"title": story["title"], "status": "dry-run", "file": "short.mp4"}, indent=2))
-    print(path)
+        preview = path / "preview"
+        preview.mkdir(exist_ok=True)
+        (preview / "index.html").write_text(compile_html(story, [4.0] * len(story["scenes"]), False))
+        asset = ROOT / "node_modules/gsap/dist/gsap.min.js"
+        if asset.is_file():
+            shutil.copyfile(asset, preview / "gsap.min.js")
+        print("Scene compiled:", preview, flush=True)
+        return path
+    if stage == "verify":
+        times = json.loads((path / "timeline.json").read_text())
+        report_file = path / "verification.json"
+        report = json.loads(report_file.read_text()) if report_file.is_file() else {}
+        report.update(media=verify(path, times), asr=verify_asr(path, story),
+                      readability=verify_readability(path), sync=verify_sync(path))
+        write_json(report_file, report)
+        print(path, flush=True)
+        return path
+    publication = path / "publication.json"
+    video = path / "short.mp4"
+    revision = [digest(ROOT / name) for name in ("animation.py", "soundtrack.py", "templates/episode.html")]
+    if stage == "render" and publication.is_file() and video.is_file():
+        try:
+            published = json.loads(publication.read_text())
+            backend = json.loads((path / "speech/voice-backend.json").read_text())
+            if (published["sha256"] == digest(video) and published["renderer"] == renderer
+                    and published.get("composition_revision") == revision
+                    and speech in ("auto", backend["engine"])):
+                print("Verified existing render:", path, flush=True)
+                return path
+        except (OSError, KeyError, ValueError):
+            pass
+    checkpoint, lengths = render_speech(story, path, speech)
+    times = timeline(story, lengths)
+    write_json(path / "timeline.json", times)
+    if stage == "speech":
+        print(path, flush=True)
+        return path
+    for i, size in enumerate(lengths):
+        if size:
+            shutil.copyfile(checkpoint / f"voice{i}.wav", path / f"voice{i}.wav")
+    mix(path)
+    export_captions(path, story, times)
+    shutil.copyfile(ROOT / "node_modules/gsap/dist/gsap.min.js", path / "gsap.min.js")
+    (path / "index.html").write_text(render_html(story, times, lengths, mixed_audio=True))
+    if stage == "compile":
+        print(path, flush=True)
+        return path
+    rendered = render(path, renderer, workers)
+    checked = verify(path, times)
+    report = {"render": rendered, "media": checked, "asr": verify_asr(path, story),
+              "readability": verify_readability(path), "sync": verify_sync(path)}
+    write_json(path / "verification.json", report)
+    manifest(path, story, checked, renderer, revision)
+    print(path, flush=True)
+    return path
+
+
+def compare(story_file, renderer, workers):
+    source = story_file.resolve().parent
+    path = source / "comparison" / renderer
+    path.mkdir(parents=True, exist_ok=True)
+    for filename in ("index.html", "gsap.min.js", "mix.wav", "timeline.json"):
+        shutil.copyfile(source / filename, path / filename)
+    times = json.loads((path / "timeline.json").read_text())
+    write_json(path / "verification.json", {"render": render(path, renderer, workers),
+                                           "media": verify(path, times),
+                                           "readability": verify_readability(path)})
+    print(path, flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["demo", "generate", "loop"])
-    parser.add_argument("--model", default=None)
+    parser.add_argument("mode", choices=["demo", "generate", "loop", "resume", "compare", "manifest", "health"])
+    parser.add_argument("story", type=Path, nargs="?")
+    parser.add_argument("--model")
+    parser.add_argument("--creative-dir", type=Path, help="Resume a saved concept or review checkpoint")
+    parser.add_argument("--channel-id", help="Proposed channel for an offline publication manifest")
+    parser.add_argument("--publish-at", help="Proposed ISO 8601 timestamp with timezone")
+    parser.add_argument("--style", choices=[*MODES, "all"], default="dialogue")
+    parser.add_argument("--speech", choices=["auto", "kokoro", "qwen3", "chatterbox"], default="kokoro")
+    parser.add_argument("--renderer", choices=["hyperframes", "lemo"], default="hyperframes")
+    parser.add_argument("--workers", type=int, choices=range(1, 4), default=1)
     parser.add_argument("--interval", type=int, default=86400)
+    parser.add_argument("--stage", choices=["story", "speech", "compile", "render", "verify"], default="render")
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     if args.interval < 60:
         parser.error("interval must be at least 60 seconds")
+    if args.mode == "health":
+        from inventory import report
+        print(json.dumps(report(), indent=2))
+        return
+    if (args.mode in ("resume", "compare", "manifest")) != (args.story is not None):
+        parser.error("resume, compare and manifest require a saved storyboard")
+    if (args.channel_id or args.publish_at) and args.mode != "manifest":
+        parser.error("Publication fields require manifest mode")
+    if args.creative_dir and (args.mode != "generate" or args.style == "all"):
+        parser.error("--creative-dir requires generate with one style")
+    if args.mode == "compare":
+        with production_lock():
+            compare(args.story, args.renderer, args.workers)
+        return
+    if args.mode == "manifest":
+        with production_lock():
+            path = args.story.resolve().parent
+            story = validate(json.loads(args.story.read_text()))
+            current = json.loads((path / "publication.json").read_text())
+            if digest(path / "short.mp4") != current["sha256"]:
+                raise ValueError("The MP4 must match the verified render before scheduling a dry run")
+            manifest(path, story, current, current["renderer"], current.get("composition_revision"),
+                     args.channel_id, args.publish_at)
+            print(path / "publication.json", flush=True)
+        return
     while True:
         try:
-            model = args.model or (select(probe())["llm"] if args.mode != "demo" else None)
-            produce(DEMO if args.mode=="demo" else generate_and_unload(model), args.prepare_only)
-        except Exception as exc:
+            with production_lock():
+                styles = MODES if args.style == "all" else (args.style,)
+                for style in styles:
+                    session = None
+                    if args.mode == "demo":
+                        story = DEMO
+                    elif args.mode == "resume":
+                        story = json.loads(args.story.read_text())
+                        if args.story.name == "selected.json":
+                            session = args.story.resolve().parent
+                    else:
+                        model = choose_model(args.model)
+                        if api("ps")["models"]:
+                            raise RuntimeError("Wait for the current Ollama inference session to finish")
+                        story, session = develop(model, style, OUT, validate, session=args.creative_dir)
+                    if args.stage == "story" and session:
+                        print(session / "selected.json", flush=True)
+                    else:
+                        produce(story, args.prepare_only or args.stage == "story", stage=args.stage,
+                                speech=args.speech, renderer=args.renderer, workers=args.workers,
+                                creative_session=session)
+        except Exception as error:
             if args.mode != "loop":
                 raise
-            print(f"Episode failed: {exc}", file=sys.stderr)
+            print(f"Episode failed: {error}", file=sys.stderr)
         if args.mode != "loop":
-            break
+            return
         time.sleep(args.interval)
 
 
 if __name__ == "__main__":
-    main()
+    def interrupt(_signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupt)
+    try:
+        main()
+    except KeyboardInterrupt:
+        raise SystemExit(130)
