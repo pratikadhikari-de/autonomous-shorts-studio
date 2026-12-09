@@ -1,5 +1,14 @@
 # Roadmap
 
+## Local verification sequence
+
+The December 2026 checkout starts at `80bf877`. Six baseline unit tests and the offline storyboard demo passed on Ubuntu 22.04. Benchmarks start with existing Ollama models and one speech worker at a time. The NVIDIA kernel driver reports 595.99.02 while NVML reports 595.112, so CPU operation is the first acceptance target.
+
+1. Verify the pinned upstreams and test the smallest viable local speech and rendering stack using workspace storage for downloads and temporary files.
+2. Record structured story generation and explicit model unloading. Validate speech checkpoints and rendered media so interrupted runs can resume.
+3. Generate one dialogue comedy, one slapstick episode, and one absurd technology episode through the same pipeline. Decode each MP4 and inspect representative frames and dialogue.
+4. Compare remaining model candidates and document deployment and publishing gates from the evidence collected on this host.
+
 | Phase | Deliverable | Acceptance |
 | --- | --- | --- |
 | A | Verified baseline | Offline tests, host setup, real local demo MP4 |
