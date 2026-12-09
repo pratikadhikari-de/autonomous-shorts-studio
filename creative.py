@@ -66,18 +66,15 @@ def api(endpoint, payload=None, timeout=20):
         raise RuntimeError(f"Ollama {endpoint} returned {error.code}: {error.read().decode()}") from error
 
 
-def choose_model(preferred=None, context=4096):
-    available = probe()["ram_available_gib"]
+def choose_model(preferred=None, context=4096, role="writer"):
+    from model_policy import model_ram_budget, pick
     installed = {item["name"]: item for item in api("tags")["models"] if item.get("size", 0) > 0}
-    requested = preferred or os.environ.get("STUDIO_MODEL") or "qwen3:8b"
-    if requested not in installed:
-        raise RuntimeError(f"{requested} is not installed. Available local tags: {', '.join(installed)}")
-    gib = installed[requested]["size"] / 1024**3
-    minimum = max(6, 4 + gib * 1.15 + context / 4096)
-    if available < minimum:
-        raise RuntimeError(f"{requested} needs {minimum:.1f} GiB available for this CPU profile; "
-                           f"{available:.1f} GiB available. Specify another installed model explicitly.")
-    return requested
+    override = preferred or os.environ.get("STUDIO_" + role.upper() + "_MODEL")
+    if role == "writer":
+        override = override or os.environ.get("STUDIO_MODEL")
+    return pick(installed, role, model_ram_budget(probe), context,
+                lambda tag: api("show", {"model": tag}), override,
+                Path(os.environ.get("STUDIO_MODEL_RANKING", "output/benchmarks/model-policy.json")))
 
 
 def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000, images=None):

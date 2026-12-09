@@ -2,6 +2,7 @@
 # Pass a topic and duration to a local director; the pipeline handles execution only.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source docker/preflight.sh
 : "${STUDIO_OLLAMA_MODELS:?Point STUDIO_OLLAMA_MODELS to your local Ollama model cache}"
 topic="${1:?Usage: docker/autonomous.sh 'topic' [seconds]}"
 duration="${2:-45}"

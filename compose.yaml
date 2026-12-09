@@ -19,6 +19,7 @@ services:
       - ./studio.py:/studio/studio.py:ro
       - ./hardware.py:/studio/hardware.py:ro
       - ./creative.py:/studio/creative.py:ro
+      - ./model_policy.py:/studio/model_policy.py:ro
       - ./media.py:/studio/media.py:ro
       - ./animation.py:/studio/animation.py:ro
       - ./monarch.py:/studio/monarch.py:ro

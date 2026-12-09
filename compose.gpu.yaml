@@ -6,6 +6,7 @@ x-studio: &studio
     - nvidia.com/gpu=all
   environment: &studio-env
     STUDIO_REQUIRE_GPU: "1"
+    STUDIO_OLLAMA_MEM_BYTES: "${STUDIO_OLLAMA_MEM_BYTES:-}"
     STUDIO_QWEN_SIZE: "${STUDIO_QWEN_SIZE:-0.6B}"
     HF_HOME: /studio/.cache/huggingface
     HF_HUB_OFFLINE: "1"
@@ -42,7 +43,7 @@ services:
       interval: 3s
       timeout: 2s
       retries: 20
-    mem_limit: 35g
+    mem_limit: ${STUDIO_OLLAMA_MEM_BYTES:-37580963840}
 
   writer:
     <<: *studio

@@ -2,6 +2,7 @@
 # Produce one episode through isolated writer, CUDA speech, and rendering jobs.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source docker/preflight.sh
 : "${STUDIO_OLLAMA_MODELS:?Point STUDIO_OLLAMA_MODELS to your local Ollama model cache}"
 studio_style="${1:-butterfly}"
 studio_seconds="${2:-45}"
