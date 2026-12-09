@@ -1,0 +1,73 @@
+# Docker CDI isolates inference on a private loopback namespace with no egress.
+x-studio: &studio
+  working_dir: /studio
+  init: true
+  devices:
+    - nvidia.com/gpu=all
+  environment: &studio-env
+    STUDIO_REQUIRE_GPU: "1"
+    STUDIO_QWEN_SIZE: "${STUDIO_QWEN_SIZE:-0.6B}"
+    HF_HOME: /studio/.cache/huggingface
+    HF_HUB_OFFLINE: "1"
+    TRANSFORMERS_OFFLINE: "1"
+    PYTHONDONTWRITEBYTECODE: "1"
+    WHISPER_MODEL: /studio/.cache/whisper-base.en
+  volumes:
+    - .:/studio:ro
+    - ./output:/studio/output
+    - ./.cache:/studio/.cache
+  mem_limit: 12g
+
+services:
+  ollama:
+    image: nvidia/cuda:12.8.0-base-ubuntu22.04
+    pull_policy: never
+    network_mode: none
+    devices:
+      - nvidia.com/gpu=all
+    environment:
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_MODELS: /models
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NOPRUNE: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - ${STUDIO_OLLAMA_BINARY:-/usr/local/bin/ollama}:/usr/local/bin/ollama:ro
+      - ${STUDIO_OLLAMA_LIBRARIES:-/usr/local/lib/ollama}:/usr/local/lib/ollama:ro
+      - ${STUDIO_OLLAMA_MODELS:?Set STUDIO_OLLAMA_MODELS to your local model cache}:/models:ro
+    command: ["/usr/local/bin/ollama", "serve"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/ollama", "list"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    mem_limit: 35g
+
+  writer:
+    <<: *studio
+    image: python:3.12.16-slim-bookworm
+    pull_policy: never
+    network_mode: service:ollama
+    depends_on:
+      ollama:
+        condition: service_healthy
+    profiles: [jobs]
+
+  speech:
+    <<: *studio
+    image: autonomous-shorts-studio-speech:local
+    pull_policy: never
+    network_mode: none
+    profiles: [jobs]
+
+  renderer:
+    <<: *studio
+    image: autonomous-shorts-studio-renderer:local
+    pull_policy: never
+    network_mode: none
+    shm_size: 1g
+    environment:
+      <<: *studio-env
+      STUDIO_GPU_ENCODING: "1"
+    profiles: [jobs]

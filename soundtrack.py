@@ -22,8 +22,9 @@ def make_mix(folder):
     mix = np.zeros((round(total * sfx.SR), 2), dtype=np.float32)
     effects = {"talk": sfx.click, "think": sfx.creak, "shock": sfx.pop,
                "jump": sfx.whoosh, "fall": sfx.thump, "spin": sfx.whoosh, "dodge": sfx.whoosh}
+    nature = story.get("style") == "butterfly"
     notes = {"dialogue": (55, 62, 67, 65), "slapstick": (48, 55, 51, 58),
-             "objects": (58, 65, 69, 72)}
+             "objects": (58, 65, 69, 72), "butterfly": (55, 62, 67, 69, 71, 69, 64, 62)}
     pattern = notes[story.get("style", "dialogue")]
     clock = sfx.t_(0.42)
     for beat in range(int(total / 0.45)):
@@ -32,7 +33,7 @@ def make_mix(folder):
         tone = (np.sin(2 * np.pi * frequency * clock)
                 + .19 * np.sin(2 * np.pi * 3 * frequency * clock))
         envelope = np.exp(-clock * 8) * np.minimum(clock / .018, 1) * (1 - clock / .42)
-        sfx.add(mix, tone * envelope, beat * .45, gain=.075)
+        sfx.add(mix, tone * envelope, beat * .45, gain=.037 if nature else .075)
     elapsed = 0.0
     for i, (scene, duration) in enumerate(zip(story["scenes"], times)):
         if scene["line"]:
@@ -44,7 +45,12 @@ def make_mix(folder):
             sfx.add(mix, samples, elapsed + SPEECH_OFFSET, gain=gain)
         action = scene["action"]
         cue = ACTION_OFFSET + (.44 if action == "fall" else 0)
-        sfx.add(mix, effects[action](), elapsed + cue, gain=.12 if action == "talk" else .25)
+        if nature:
+            if action in ("hatch", "emerge", "adult"):
+                effect = sfx.pop if action == "hatch" else sfx.whoosh
+                sfx.add(mix, effect(), elapsed + cue, gain=.045)
+        else:
+            sfx.add(mix, effects[action](), elapsed + cue, gain=.12 if action == "talk" else .25)
         elapsed += duration
     sf.write(folder / "mix.wav", np.clip(mix, -.95, .95), sfx.SR, subtype="PCM_16")
 

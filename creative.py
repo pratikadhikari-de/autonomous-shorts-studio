@@ -13,8 +13,17 @@ MODES = {
     "dialogue": "A human and robot in an office. A specific misunderstanding escalates through dialogue.",
     "slapstick": "A human and robot on a rehearsal stage. A physical mistake gets worse through repeated action. Use fall, spin or dodge and include a silent beat.",
     "objects": "A toaster and a power plug are the characters in a kitchen. Tell a surprising story about their relationship with everyday technology.",
+    "butterfly": (
+        "Tell the complete life of one monarch butterfly for a general audience. Use a single calm "
+        "narrator. A female lays an egg on milkweed. The egg hatches and the caterpillar eats "
+        "milkweed and molts as it grows. It hangs from a silk pad and forms a green chrysalis. "
+        "The adult emerges, expands its wings and waits for them to dry before flying. It drinks "
+        "nectar, mates, and can lay eggs if female. The parent eventually dies, while its eggs "
+        "continue the cycle. Adult lifespan varies with season. Avoid exact timelines and invented facts."
+    ),
 }
 ACTIONS = ("talk", "jump", "shock", "think", "fall", "spin", "dodge")
+MONARCH_STAGES = ("egg", "hatch", "larva", "chrysalis", "emerge", "adult", "lay", "death")
 CRITERIA = ("originality", "hook", "setup", "escalation", "punchline", "visual_humor", "feasibility")
 TEXT = {"type": "string"}
 
@@ -28,10 +37,17 @@ def array(items, minimum, maximum):
     return {"type": "array", "items": items, "minItems": minimum, "maxItems": maximum}
 
 
-STORY_SCHEMA = fields(title={**TEXT, "minLength": 1, "maxLength": 90},
-                      scenes=array(fields(speaker={"enum": ["human", "robot"]},
-                                          action={"enum": list(ACTIONS)},
-                                          line={**TEXT, "maxLength": 100}), 4, 6))
+def story_schema(target_seconds, style):
+    if style == "butterfly":
+        return fields(title={**TEXT, "minLength": 1, "maxLength": 90},
+                      scenes=array(fields(speaker={"enum": ["human"]}, action={"enum": list(MONARCH_STAGES)},
+                                          line={**TEXT, "minLength": 1, "maxLength": 100}),
+                                   len(MONARCH_STAGES), len(MONARCH_STAGES)))
+    minimum, maximum = (8, 9) if target_seconds and target_seconds >= 35 else (4, 6)
+    return fields(title={**TEXT, "minLength": 1, "maxLength": 90},
+                  scenes=array(fields(speaker={"enum": ["human", "robot"]},
+                                      action={"enum": list(ACTIONS)},
+                                      line={**TEXT, "maxLength": 100}), minimum, maximum))
 
 
 def api(endpoint, payload=None, timeout=20):
@@ -65,7 +81,10 @@ def choose_model(preferred=None, context=4096):
 
 
 def request_json(model, prompt, schema, context=4096, seed=None):
-    options = {"num_ctx": context, "num_gpu": 0, "num_thread": 6, "num_predict": 1000}
+    require_gpu = os.environ.get("STUDIO_REQUIRE_GPU") == "1"
+    options = {"num_ctx": context, "num_thread": 8 if require_gpu else 6, "num_predict": 1000}
+    if not require_gpu:
+        options["num_gpu"] = 0
     if seed is not None:
         options["seed"] = seed
     settings = {"model": model, "prompt": prompt, "format": schema, "stream": False,
@@ -76,6 +95,12 @@ def request_json(model, prompt, schema, context=4096, seed=None):
     result = json.loads(response["response"])
     metrics = {key: value for key, value in response.items()
                if key.endswith("_duration") or key.endswith("_count") or key == "done_reason"}
+    if require_gpu:
+        running = next((item for item in api("ps")["models"] if item.get("name") == model), {})
+        if not running.get("size_vram"):
+            raise RuntimeError(f"Ollama reported no GPU offload for {model}")
+        metrics["gpu_bytes"] = running["size_vram"]
+        metrics["model_bytes"] = running["size"]
     return result, metrics
 
 
@@ -130,13 +155,15 @@ def write_json(path, data):
     temporary.replace(path)
 
 
-def develop(model, style, output, validate, context=4096, session=None):
+def develop(model, style, output, validate, context=4096, session=None, target_seconds=None):
     previous = history(output)
     recent = [{"title": item["title"], "premise": item["premise"]} for item in previous[:12]]
     session = session or output / "creative" / (f"{time.time_ns()}-{style}")
     session.mkdir(parents=True, exist_ok=True)
     request_path = session / "request.json"
     configuration = {"model": model, "style": style, "context": context}
+    if target_seconds is not None:
+        configuration["target_seconds"] = target_seconds
     if request_path.is_file() and json.loads(request_path.read_text()) != configuration:
         raise ValueError("The creative checkpoint uses a different model, style or context")
     write_json(request_path, configuration)
@@ -155,6 +182,20 @@ def develop(model, style, output, validate, context=4096, session=None):
         return data
 
     try:
+        if style == "butterfly":
+            board = stage(
+                "board",
+                f"Write a {target_seconds or 45}-second natural history video. {MODES[style]} "
+                f"Write exactly one visual scene in this exact order: {', '.join(MONARCH_STAGES)}. "
+                "Use the action field to identify the stage and human for the narrator. "
+                "Write one spoken sentence of 9–13 short words per scene. "
+                "Use an engaging opening and a quiet, matter-of-fact ending. "
+                "Say explicitly that the parent butterfly dies in the last scene.",
+                story_schema(target_seconds, style))
+            board.update(style=style)
+            validate(board)
+            write_json(session / "selected.json", board)
+            return board, session
         concepts = stage(
             "concepts",
             f"You are a comedy writer and creative director. Pitch three very different original short "
@@ -179,16 +220,20 @@ def develop(model, style, output, validate, context=4096, session=None):
             if candidate.get("duplicate", False):
                 continue
             pitch = concepts[candidate["index"]]
+            long_story = target_seconds and target_seconds >= 35
+            pacing = ("Write eight or nine beats of 8–12 spoken words each. Make every beat advance "
+                      "the joke with a visible reaction, and use a deliberate pause before the payoff."
+                      if long_story else "Write five short beats of 5–14 spoken words each. "
+                      "An empty line marks a deliberate silent beat.")
             board = stage(
                 f"board-{candidate['index']}",
-                f"You are the storyboard, voice and animation director. Write five short beats "
-                f"for a 15–45 second English animated short. Brief: {MODES[style]} "
+                f"You are the storyboard, voice and animation director. {pacing} "
+                f"The animated short is {target_seconds or '15–45'} seconds long. Brief: {MODES[style]} "
                 f"Approved pitch: {json.dumps(pitch)}. "
                 f"Use the schema's human and robot speaker IDs even for kitchen characters "
                 f"(human=toaster, robot=power plug). Use concrete visual actions "
-                f"from {', '.join(ACTIONS)}. Write conversational lines of 5–14 words, "
-                f"or an empty line for a deliberate silent beat. Land the punchline on the last beat.",
-                STORY_SCHEMA)
+                f"from {', '.join(ACTIONS)}. Land the punchline on the last beat.",
+                story_schema(target_seconds, style))
             board.update(style=style, premise=pitch["premise"])
             write_json(session / f"board-{candidate['index']}.json", board)
             try:

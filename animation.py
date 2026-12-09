@@ -3,6 +3,8 @@ import html
 import re
 from pathlib import Path
 
+from monarch import monarch_frame
+
 TEMPLATES = Path(__file__).parent / "templates"
 
 SETTINGS = {
@@ -118,7 +120,10 @@ def character(kind, role, x, y):
 
 def render_html(story, timings, audio_lengths, mixed_audio=False):
     style = story.get("style", "dialogue")
-    wall, floor, accent, props = SETTINGS[style]
+    butterfly = style == 'butterfly'
+    wall, floor, accent, props = SETTINGS['dialogue' if butterfly else style]
+    if butterfly:
+        accent = '#f2be76'
     actors = ("toaster", "plug") if style == "objects" else ("person", "robot")
     prop = pick_prop(story)
     sections, commands, tracks = [], [], []
@@ -129,41 +134,47 @@ def render_html(story, timings, audio_lengths, mixed_audio=False):
         action = scene["action"]
         close = action in ("shock", "think") and i > 0
         y = 665 if style != "slapstick" else 725
-        sections.append(f"""<section id="s{i}" class="scene">
-          <svg class="stage" viewBox="0 0 1080 1920" aria-hidden="true">
-            <g class="camera">
-              <rect x="-200" y="-200" width="1480" height="2350" fill="{wall}"/>
-              <path d="M-200 1100h1480v1080H-200z" fill="{floor}"/>
-              {props}
-              {character(actors[0], 'human', 140, y)}
-              {character(actors[1], 'robot', 632, y - 10)}
-              {f'<g transform="translate(437 970)"><g class="prop">{prop}</g></g>' if prop else ''}
-            </g>
-          </svg>
-          {f'<div class="caption {scene["speaker"]}">{html.escape(scene["line"])}</div>' if scene["line"] else ''}
-        </section>""")
         commands += [f'tl.set("{current}", {{visibility:"visible"}}, {elapsed});',
                      f'tl.set("{current}", {{visibility:"hidden"}}, {elapsed + duration});']
-        transform, motion_duration = MOTIONS[action]
-        commands.append(f'tl.to("{speaker}", {{{transform},duration:{motion_duration},'
-                        f'ease:"sine.inOut",yoyo:true,repeat:1}}, {elapsed + ACTION_OFFSET});')
-        if prop and action in ("fall", "spin", "shock", "dodge"):
-            direction = 1 if scene["speaker"] == "human" else -1
-            commands.append(f'tl.to("{current} .prop", {{x:{85 * direction},y:-58,rotation:{24 * direction},'
-                            f'duration:.36,ease:"sine.inOut",yoyo:true,repeat:1}}, {elapsed + .43});')
-        if close:
-            focus = "32%" if scene["speaker"] == "human" else "72%"
-            commands.append(f'tl.fromTo("{current} .camera", {{scale:1,transformOrigin:"{focus} 53%"}},'
-                            f'{{scale:1.23,duration:.32}}, {elapsed});')
+        if butterfly:
+            art, motions = monarch_frame(action, current, elapsed, duration)
+            commands.extend(motions)
+        else:
+            art = f"""<svg class="stage" viewBox="0 0 1080 1920" aria-hidden="true">
+                <g class="camera">
+                  <rect x="-200" y="-200" width="1480" height="2350" fill="{wall}"/>
+                  <path d="M-200 1100h1480v1080H-200z" fill="{floor}"/>
+                  {props}
+                  {character(actors[0], 'human', 140, y)}
+                  {character(actors[1], 'robot', 632, y - 10)}
+                  {f'<g transform="translate(437 970)"><g class="prop">{prop}</g></g>' if prop else ''}
+                </g>
+              </svg>"""
+            transform, motion_duration = MOTIONS[action]
+            commands.append(f'tl.to("{speaker}", {{{transform},duration:{motion_duration},'
+                            f'ease:"sine.inOut",yoyo:true,repeat:1}}, {elapsed + ACTION_OFFSET});')
+            if prop and action in ("fall", "spin", "shock", "dodge"):
+                direction = 1 if scene["speaker"] == "human" else -1
+                commands.append(f'tl.to("{current} .prop", {{x:{85 * direction},y:-58,rotation:{24 * direction},'
+                                f'duration:.36,ease:"sine.inOut",yoyo:true,repeat:1}}, {elapsed + .43});')
+            if close:
+                focus = "32%" if scene["speaker"] == "human" else "72%"
+                commands.append(f'tl.fromTo("{current} .camera", {{scale:1,transformOrigin:"{focus} 53%"}},'
+                                f'{{scale:1.23,duration:.32}}, {elapsed});')
+        subtitle = html.escape(scene["line"])
+        caption = f'<div class="caption {scene["speaker"]}">{subtitle}</div>' if subtitle else ""
+        sections.append(f'<section id="s{i}" class="scene">{art}{caption}</section>')
         if speech_length:
             speech_start = elapsed + SPEECH_OFFSET
-            commands.append(f'tl.to("{speaker} .mouth", {{scaleY:2.6,duration:.09,yoyo:true,'
-                            f'repeat:{max(1, int(speech_length / .09) - 1)},'
-                            f'ease:"sine.inOut"}}, {speech_start});')
+            if not butterfly:
+                commands.append(f'tl.to("{speaker} .mouth", {{scaleY:2.6,duration:.09,yoyo:true,'
+                                f'repeat:{max(1, int(speech_length / .09) - 1)},'
+                                f'ease:"sine.inOut"}}, {speech_start});')
             if not mixed_audio:
                 tracks.append(f'<audio id="a{i}" class="clip" src="voice{i}.wav" data-start="{speech_start}" '
                               f'data-duration="{speech_length}" data-track-index="1"></audio>')
         elapsed += duration
+    elapsed = round(elapsed, 6)
     if mixed_audio:
         tracks.append(f'<audio id="soundtrack" class="clip" src="mix.wav" data-start="0" '
                       f'data-duration="{elapsed}" data-track-index="1"></audio>')

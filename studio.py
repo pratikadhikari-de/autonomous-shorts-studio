@@ -15,10 +15,10 @@ import sys
 import time
 
 from animation import render_html
-from creative import ACTIONS, MODES, api, choose_model, develop, write_json
+from creative import ACTIONS, MODES, MONARCH_STAGES, api, choose_model, develop, write_json
 from hardware import ROOT, probe, select
-from media import (audio_lengths, digest, export_captions, mix, render, run_job, runtime_env,
-                   timeline, verify, verify_asr, verify_readability, verify_sync)
+from media import (audio_lengths, digest, export_captions, mix, render, retime_voice, run_job,
+                   runtime_env, speech_tempo, timeline, verify, verify_asr, verify_readability, verify_sync)
 
 OUT = ROOT / "output"
 DEMO = {"title": "The office robot", "scenes": [
@@ -39,17 +39,21 @@ def validate(story):
     if "premise" in story and (not isinstance(story["premise"], str) or len(story["premise"]) > 1200):
         raise ValueError("Invalid premise")
     scenes = story["scenes"]
-    if not isinstance(scenes, list) or not 3 <= len(scenes) <= 6:
-        raise ValueError("Expected 3-6 scenes")
+    if not isinstance(scenes, list) or not 3 <= len(scenes) <= 10:
+        raise ValueError("Expected 3–10 scenes")
+    butterfly = story.get("style") == "butterfly"
     for s in scenes:
         if not isinstance(s, dict) or set(s) != {"speaker", "action", "line"}:
             raise ValueError("Invalid scene")
-        if s["speaker"] not in ("human", "robot") or s["action"] not in ACTIONS:
+        if s["speaker"] not in ("human", "robot") or s["action"] not in (MONARCH_STAGES if butterfly else ACTIONS):
             raise ValueError("Unknown animation capability")
         if not isinstance(s["line"], str) or len(s["line"]) > 100 or (s["line"] and not s["line"].strip()):
             raise ValueError("Invalid dialogue")
     if not any(scene["line"] for scene in scenes):
         raise ValueError("Expected at least one spoken line")
+    if butterfly and (tuple(scene["action"] for scene in scenes) != MONARCH_STAGES
+                      or any(scene["speaker"] != "human" or not scene["line"] for scene in scenes)):
+        raise ValueError("The monarch storyboard requires the eight life stages in order with one narrator")
     return story
 
 
@@ -77,6 +81,16 @@ def production_lock():
 
 
 def voice_candidates(requested):
+    if os.environ.get("STUDIO_REQUIRE_GPU") == "1":
+        hardware = probe()
+        gpu = max(hardware["gpus"], key=lambda item: item["free_gib"], default=None)
+        if requested not in ("qwen3", "kokoro"):
+            raise RuntimeError("Choose qwen3 or kokoro explicitly for GPU production")
+        size = os.environ.get("STUDIO_QWEN_SIZE", "0.6B") if requested == "qwen3" else "82M"
+        required_gib = {"0.6B": 3.5, "1.7B": 6, "82M": 2}.get(size)
+        if required_gib is None or gpu is None or gpu["free_gib"] < required_gib:
+            raise RuntimeError(f"No GPU with sufficient memory for {requested} {size}")
+        return [{"engine": requested, "size": size, "device": "cuda", "gpu": gpu["index"]}]
     if requested == "kokoro":
         return [{"engine": "kokoro", "size": "82M", "device": "cpu"}]
     plan = select(probe())
@@ -90,21 +104,23 @@ def voice_candidates(requested):
 
 
 def render_speech(story, path, requested):
+    candidates = voice_candidates(requested)
     checkpoint = path / "speech"
     marker = checkpoint / "voice-backend.json"
     if marker.is_file():
         try:
             voice = json.loads(marker.read_text())
-            if (requested in ("auto", voice["engine"]) and
+            if (any(all(voice.get(key) == candidate[key] for key in ("engine", "size", "device"))
+                    for candidate in candidates) and
                     all(digest(checkpoint / filename) == expected
                         for filename, expected in voice["sha256"].items())):
                 return checkpoint, audio_lengths(story, checkpoint)
         except (OSError, KeyError, TypeError, ValueError, EOFError):
             pass
     errors = []
-    for voice in voice_candidates(requested):
+    for voice in candidates:
         engine = voice["engine"]
-        py = ROOT / ".venvs" / engine / "bin/python"
+        py = Path(os.environ.get("STUDIO_VENVS", ROOT / ".venvs")) / engine / "bin/python"
         if not py.exists():
             errors.append({"voice": voice, "reason": "environment missing"})
             continue
@@ -158,9 +174,10 @@ def manifest(path, story, checked, renderer, revision, channel=None, schedule=No
 
 
 def produce(story, prepare_only=False, *, stage="render", speech="kokoro", renderer="hyperframes",
-            workers=1, creative_session=None):
+            workers=1, creative_session=None, target_seconds=None):
     validate(story)
-    canonical = json.dumps(story, sort_keys=True, ensure_ascii=False)
+    identity = story if target_seconds is None else {"story": story, "target_seconds": target_seconds}
+    canonical = json.dumps(identity, sort_keys=True, ensure_ascii=False)
     ident = hashlib.sha256(canonical.encode()).hexdigest()[:20]
     path = OUT / ident
     path.mkdir(parents=True, exist_ok=True)
@@ -180,34 +197,42 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
         times = json.loads((path / "timeline.json").read_text())
         report_file = path / "verification.json"
         report = json.loads(report_file.read_text()) if report_file.is_file() else {}
-        report.update(media=verify(path, times), asr=verify_asr(path, story),
+        report.update(media=verify(path, times, target_seconds=target_seconds), asr=verify_asr(path, story),
                       readability=verify_readability(path), sync=verify_sync(path))
         write_json(report_file, report)
         print(path, flush=True)
         return path
     publication = path / "publication.json"
     video = path / "short.mp4"
-    revision = [digest(ROOT / name) for name in ("animation.py", "soundtrack.py", "templates/episode.html")]
+    revision = [digest(ROOT / name) for name in ("animation.py", "monarch.py", "soundtrack.py",
+                                               "templates/episode.html")]
     if stage == "render" and publication.is_file() and video.is_file():
         try:
             published = json.loads(publication.read_text())
             backend = json.loads((path / "speech/voice-backend.json").read_text())
             if (published["sha256"] == digest(video) and published["renderer"] == renderer
                     and published.get("composition_revision") == revision
-                    and speech in ("auto", backend["engine"])):
+                    and any(all(backend.get(key) == voice[key] for key in ("engine", "size", "device"))
+                            for voice in voice_candidates(speech))):
                 print("Verified existing render:", path, flush=True)
                 return path
         except (OSError, KeyError, ValueError):
             pass
     checkpoint, lengths = render_speech(story, path, speech)
-    times = timeline(story, lengths)
-    write_json(path / "timeline.json", times)
     if stage == "speech":
         print(path, flush=True)
         return path
+    speed = speech_tempo(story, lengths, target_seconds)
     for i, size in enumerate(lengths):
         if size:
-            shutil.copyfile(checkpoint / f"voice{i}.wav", path / f"voice{i}.wav")
+            source, destination = checkpoint / f"voice{i}.wav", path / f"voice{i}.wav"
+            if speed == 1:
+                shutil.copyfile(source, destination)
+            else:
+                retime_voice(source, destination, speed, path / f"retime-{i}.log")
+    lengths = audio_lengths(story, path)
+    times = timeline(story, lengths, target_seconds)
+    write_json(path / "timeline.json", times)
     mix(path)
     export_captions(path, story, times)
     shutil.copyfile(ROOT / "node_modules/gsap/dist/gsap.min.js", path / "gsap.min.js")
@@ -216,8 +241,8 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
         print(path, flush=True)
         return path
     rendered = render(path, renderer, workers)
-    checked = verify(path, times)
-    report = {"render": rendered, "media": checked, "asr": verify_asr(path, story),
+    checked = verify(path, times, target_seconds=target_seconds)
+    report = {"render": rendered, "media": checked, "speech_tempo": speed, "asr": verify_asr(path, story),
               "readability": verify_readability(path), "sync": verify_sync(path)}
     write_json(path / "verification.json", report)
     manifest(path, story, checked, renderer, revision)
@@ -243,6 +268,8 @@ def main():
     parser.add_argument("mode", choices=["demo", "generate", "loop", "resume", "compare", "manifest", "health"])
     parser.add_argument("story", type=Path, nargs="?")
     parser.add_argument("--model")
+    parser.add_argument("--duration", type=int, choices=range(15, 46), metavar="15–45",
+                        help="Exact video length in whole seconds")
     parser.add_argument("--creative-dir", type=Path, help="Resume a saved concept or review checkpoint")
     parser.add_argument("--channel-id", help="Proposed channel for an offline publication manifest")
     parser.add_argument("--publish-at", help="Proposed ISO 8601 timestamp with timezone")
@@ -284,7 +311,7 @@ def main():
     while True:
         try:
             with production_lock():
-                styles = MODES if args.style == "all" else (args.style,)
+                styles = (style for style in MODES if style != "butterfly") if args.style == "all" else (args.style,)
                 for style in styles:
                     session = None
                     if args.mode == "demo":
@@ -297,13 +324,14 @@ def main():
                         model = choose_model(args.model)
                         if api("ps")["models"]:
                             raise RuntimeError("Wait for the current Ollama inference session to finish")
-                        story, session = develop(model, style, OUT, validate, session=args.creative_dir)
+                        story, session = develop(model, style, OUT, validate, session=args.creative_dir,
+                                                 target_seconds=args.duration)
                     if args.stage == "story" and session:
                         print(session / "selected.json", flush=True)
                     else:
                         produce(story, args.prepare_only or args.stage == "story", stage=args.stage,
                                 speech=args.speech, renderer=args.renderer, workers=args.workers,
-                                creative_session=session)
+                                creative_session=session, target_seconds=args.duration)
         except Exception as error:
             if args.mode != "loop":
                 raise

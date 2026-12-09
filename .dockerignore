@@ -1,0 +1,10 @@
+**
+!requirements-verify.txt
+!third_party/
+!third_party/qwen3-tts/
+!third_party/qwen3-tts/pyproject.toml
+!third_party/qwen3-tts/README.md
+!third_party/qwen3-tts/qwen_tts/
+!third_party/qwen3-tts/qwen_tts/**
+!docker/
+!docker/studio.Dockerfile

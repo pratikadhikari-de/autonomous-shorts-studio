@@ -20,10 +20,18 @@ def run(engine, size, device, folder, reference_dir=None):
     if engine == "qwen3":
         from qwen_tts import Qwen3TTSModel
         checkpoint = "1.7B-VoiceDesign" if size == "design" else f"{size}-CustomVoice"
+        repository = f"Qwen/Qwen3-TTS-12Hz-{checkpoint}"
+        if os.environ.get("HF_HUB_OFFLINE") == "1":
+            from huggingface_hub import snapshot_download
+            # The pinned processor can query Hub metadata when given a repository ID.
+            repository = snapshot_download(repository, local_files_only=True)
+        dtype = torch.float32
+        if device == "cuda":
+            dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
         model = Qwen3TTSModel.from_pretrained(
-            f"Qwen/Qwen3-TTS-12Hz-{checkpoint}",
+            repository,
             device_map="cuda:0" if device=="cuda" else "cpu",
-            dtype=torch.float16 if device=="cuda" else torch.float32,
+            dtype=dtype,
             attn_implementation="sdpa")
     elif engine == "chatterbox":
         from chatterbox.tts_turbo import ChatterboxTurboTTS
@@ -48,13 +56,14 @@ def run(engine, size, device, folder, reference_dir=None):
             continue
         line_start = time.monotonic()
         if engine == "qwen3":
-            kw = {"text":text,"language":"English","speaker":"Ryan" if human else "Aiden"}
+            kw = {"text":text,"language":"English","speaker":"Ryan" if human else "Aiden",
+                  "max_new_tokens": 200}
             if size == "design":
                 persona = "A lively woman with a warm low voice." if human else "A dry, even male voice."
                 wavs, sr = model.generate_voice_design(
                     text=text, language="English", instruct=persona + " " + instructions[scene["action"]])
             elif size == "1.7B":
-                kw["instruct"] = instructions[scene["action"]]
+                kw["instruct"] = instructions.get(scene["action"], "Warm, clear documentary narration.")
                 wavs, sr = model.generate_custom_voice(**kw)
             else:
                 wavs, sr = model.generate_custom_voice(**kw)
@@ -86,6 +95,7 @@ def run(engine, size, device, folder, reference_dir=None):
         "inference_seconds": sum(line_times), "total_seconds": time.monotonic() - started,
         "peak_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
         "peak_vram_bytes": torch.cuda.max_memory_reserved() if device == "cuda" else 0,
+        "device": device,
     }, indent=2))
 
 

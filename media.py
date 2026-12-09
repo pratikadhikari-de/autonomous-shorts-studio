@@ -19,7 +19,7 @@ from hardware import ROOT, probe
 
 LEMO = ROOT / "third_party/lemo-opuscar"
 HYPERFRAMES = ROOT / "third_party/hyperframes/packages/cli/bin/hyperframes.mjs"
-TOOLS = ROOT / ".venvs/tools/bin/python"
+TOOLS = Path(os.environ.get("STUDIO_TOOLS_PYTHON", ROOT / ".venvs/tools/bin/python"))
 FPS = 30
 
 
@@ -44,12 +44,16 @@ def runtime_env():
 
 
 def process_rss(pid):
-    results = subprocess.run(["ps", "-e", "-o", "pid=,ppid=,rss="],
-                             capture_output=True, text=True, timeout=5)
-    rows = [tuple(map(int, row.split())) for row in results.stdout.splitlines()]
     children = {}
     memory = {}
-    for process, parent, rss in rows:
+    for path in Path("/proc").glob("[0-9]*/status"):
+        try:
+            data = dict(line.split(":", 1) for line in path.read_text().splitlines() if ":" in line)
+            process = int(data["Pid"])
+            parent = int(data["PPid"])
+            rss = int(data.get("VmRSS", "0").split()[0])
+        except (OSError, KeyError, ValueError):
+            continue
         children.setdefault(parent, []).append(process)
         memory[process] = rss
     active, total = [pid], 0
@@ -136,11 +140,19 @@ def audio_lengths(story, directory):
             for i, scene in enumerate(story["scenes"])]
 
 
-def timeline(story, lengths):
+def timeline(story, lengths, target_seconds=None):
     times = []
     for scene, length in zip(story["scenes"], lengths):
         read_time = len("".join(scene["line"].split())) / 15 + 0.6
         times.append(max(2.4, read_time, length + SPEECH_OFFSET + 0.48))
+    if target_seconds is not None:
+        frames = [math.ceil(duration * FPS) for duration in times]
+        extra = target_seconds * FPS - sum(frames)
+        if extra < 0:
+            raise ValueError(f"Narration and captions need {sum(frames) / FPS:.2f} seconds "
+                             f"and cannot fit in {target_seconds} seconds")
+        shares, remainder = divmod(extra, len(frames))
+        return [(count + shares + (index < remainder)) / FPS for index, count in enumerate(frames)]
     if sum(times) < 15:
         extra = (15 - sum(times)) / len(times)
         times = [duration + extra for duration in times]
@@ -148,6 +160,23 @@ def timeline(story, lengths):
     if sum(times) > 45:
         raise ValueError("Measured dialogue and subtitle timing exceeds 45 seconds")
     return times
+
+
+def speech_tempo(story, lengths, target_seconds):
+    """Keep normal speech unless the requested running time needs a small speed adjustment."""
+    for speed in (1, 1.04, 1.08, 1.12, 1.16, 1.20):
+        adjusted = [length / speed + (0.03 if length and speed > 1 else 0) for length in lengths]
+        try:
+            timeline(story, adjusted, target_seconds)
+            return speed
+        except ValueError:
+            if target_seconds is None or speed == 1.20:
+                raise
+
+
+def retime_voice(source, destination, speed, log):
+    run_job(["ffmpeg", "-nostdin", "-y", "-v", "error", "-i", str(source),
+             "-af", f"atempo={speed}", "-c:a", "pcm_s16le", str(destination)], log, timeout=30)
 
 
 def render(directory, renderer, workers, name="short.mp4"):
@@ -167,9 +196,10 @@ def render(directory, renderer, workers, name="short.mp4"):
                  "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
                  str(pending)], directory / "mux-lemo.log")
     else:
+        encoder = ["--gpu"] if os.environ.get("STUDIO_GPU_ENCODING") == "1" else []
         stats = browser_job(["node", str(HYPERFRAMES), "render", "--output", str(pending),
-                         "--fps", str(FPS), "--workers", str(workers), "--no-browser-gpu",
-                         "--no-best-effort"],
+                             "--fps", str(FPS), "--workers", str(workers), "--no-browser-gpu",
+                             "--no-best-effort", *encoder],
                         directory / "render-hyperframes.log", cwd=directory)
     if not pending.is_file() or not pending.stat().st_size:
         raise RuntimeError("Renderer produced no playable file")
@@ -177,7 +207,7 @@ def render(directory, renderer, workers, name="short.mp4"):
     return {"renderer": renderer, "workers": workers, **stats}
 
 
-def verify(directory, times, video="short.mp4"):
+def verify(directory, times, video="short.mp4", target_seconds=None):
     path = directory / video
     result = subprocess.run(["ffprobe", "-v", "error", "-show_format", "-show_streams",
                              "-of", "json", str(path)], check=True, text=True,
@@ -192,6 +222,8 @@ def verify(directory, times, video="short.mp4"):
         raise ValueError("Missing or mistimed audio stream")
     if abs(duration - sum(times)) > 0.15 or not 15 <= duration <= 45.15:
         raise ValueError("Rendered duration differs from approved timeline")
+    if target_seconds is not None and int(picture.get("nb_frames", "0")) != target_seconds * FPS:
+        raise ValueError(f"Expected exactly {target_seconds * FPS} video frames")
     run_job(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "4", "-i", str(path),
              "-map", "0:v", "-map", "0:a", "-f", "null", "-"], directory / "decode.log", timeout=180)
     for n, fraction in enumerate((0.08, 0.45, 0.82), 1):
@@ -199,7 +231,8 @@ def verify(directory, times, video="short.mp4"):
                  "-i", str(path), "-frames:v", "1", "-threads", "1",
                  str(directory / f"frame-{n}.png")], directory / f"frame-{n}.log", timeout=30)
     write_json(directory / "ffprobe.json", info)
-    return {"duration_seconds": duration, "sha256": digest(path), "decoded": True}
+    return {"duration_seconds": duration, "video_frames": int(picture.get("nb_frames", "0")),
+            "sha256": digest(path), "decoded": True}
 
 
 def verify_asr(directory, story):

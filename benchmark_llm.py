@@ -1,6 +1,7 @@
 """Repeat the same structured comedy prompt and measure this host's Ollama runner."""
 import argparse
 import concurrent.futures
+import os
 from pathlib import Path
 import time
 
@@ -60,11 +61,13 @@ if __name__ == "__main__":
     parser.add_argument("models", nargs="+")
     parser.add_argument("--context", type=int, default=4096)
     parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--output", type=Path, default=Path("output/benchmarks"))
     args = parser.parse_args()
-    folder = Path("output/benchmarks")
+    folder = args.output
     folder.mkdir(parents=True, exist_ok=True)
     for model in args.models:
         result = {"model": model, "context": args.context, "runs": [],
+                  "require_gpu": os.environ.get("STUDIO_REQUIRE_GPU") == "1",
                   "installed": api("show", {"model": model}).get("details", {})}
         path = folder / f"{model.replace(':', '-')}-{args.context}.json"
         try:
