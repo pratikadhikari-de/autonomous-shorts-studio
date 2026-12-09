@@ -13,7 +13,7 @@
 | Existing weights | 44 GiB of Ollama blobs and manifests on the workspace SSD, 7.6 GiB in the Hugging Face cache, and about 605 MiB in the separate Whisper Base and Small directories. |
 | Existing Docker storage | The daemon reported 127.5 GB of images, 3.559 GB of containers, 32.07 GB of volumes and 30.35 GB of build cache. These categories may share layers. |
 
-The current capture is under `output/local-verification-20261209/`. The machine-readable Docker configuration is `docker-storage.json`, with host and model-cache inventories beside it. `output/hardware-container.json` records the hardware and resource limits visible inside the container.
+The current capture is under `output/local-verification-20261209/`. `host-during-benchmark.json` records CPU, host RAM, mounts, available disk and live NVIDIA readings. `docker-storage.json` records the daemon configuration, with host and model-cache inventories beside it. `output/hardware-container.json` records the resources visible inside the container.
 
 ## Earlier host baseline
 

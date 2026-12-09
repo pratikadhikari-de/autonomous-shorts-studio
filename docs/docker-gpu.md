@@ -18,6 +18,8 @@ If package installation reports a DNS resolution error on this rootless daemon, 
 
 This checks pins, pulls the official Ollama 0.40.13 image pinned by index digest, builds the tools, speech and renderer images, runs offline tests and strict MkDocs, checks a real CUDA tensor operation and attempts NVENC encoding. The renderer builds GSAP, the Lemo toolkit and HyperFrames from the checked-out upstream sources inside the image. No host executables, node_modules or virtual environments are mounted. Source is baked into images; rebuild after changes. Initial image and package acquisition require network access.
 
+For installed images, run `bash docker/bootstrap.sh --check` to validate the pinned submodules, Compose configuration, tooling, CUDA, and NVENC without building or pulling images.
+
 ## 3. Acquire weights explicitly
 
 Use the default persistent directory .cache/ollama/models or point STUDIO_OLLAMA_MODELS at the existing Ollama **models directory** (containing manifests and blobs). It is only data, not a host executable. Preserve it and stop any host model server using it before running the container workflow.
