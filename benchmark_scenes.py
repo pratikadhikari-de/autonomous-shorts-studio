@@ -15,7 +15,7 @@ from creative import api, choose_model, request_json, unload, write_json
 from director import ART
 from generated_art import composition, validate_visual
 from scene_contract import TYPED, GUIDANCE, compile_scene
-from media import LEMO, browser_job, run_job
+from media import HYPERFRAMES, LEMO, browser_job, run_job
 
 BRIEFS = (
     "An office robot panics as a coffee mug tips over beside a laptop.",
@@ -101,7 +101,7 @@ def generate(root, models, briefs=BRIEFS):
     settings = {"models":models,"digests":{tag:tags.get(tag,{}).get("digest") for tag in models},
                 "briefs":briefs,"context":CONTEXT,"tokens":TOKENS,"attempts":RETRIES,
                 "ollama_version":api("version")["version"], "fps":FPS, "seconds":SECONDS,
-                "sampling":SAMPLING, "timeout_seconds":TIMEOUT}
+                "sampling":SAMPLING, "timeout_seconds":TIMEOUT, "renderer":"hyperframes"}
     config = root/"experiment.json"
     if config.exists() and json.loads(config.read_text()) != json.loads(json.dumps(settings)):
         raise ValueError("Benchmark configuration changed; use a new directory")
@@ -217,10 +217,11 @@ def render(root):
             (folder/"index.html").write_text(composition(story,[float(SECONDS)],[0],False))
             shutil.copyfile(Path("node_modules/gsap/dist/gsap.min.js"),folder/"gsap.min.js")
             video = folder/"shot.mp4"
-            stats = browser_job(["node",str(LEMO/"core/render/video.mjs"),str(folder.resolve()),
-                                 "--fps",str(FPS),"--workers","1","--size","1080x1920","--out",str(video.resolve())],
-                                folder/"render.log",timeout=180)
-            result.update(render="PASS",media=inspect_video(video,folder),render_metrics=stats)
+            stats = browser_job(["node", str(HYPERFRAMES), "render", "--output", str(video.resolve()),
+                                 "--fps", str(FPS), "--workers", "1", "--no-browser-gpu", "--no-best-effort"],
+                                folder/"render.log", cwd=folder.resolve(), timeout=180)
+            result.update(render="PASS", renderer="hyperframes",
+                          media=inspect_video(video,folder), render_metrics=stats)
         except (OSError,RuntimeError,ValueError,KeyError,subprocess.SubprocessError) as error:
             result.update(render="FAIL",render_error=str(error))
         write_json(report,result)

@@ -11,4 +11,4 @@ bash docker/benchmark-scenes.sh
 
 If you already have model weights, see the [Docker migration and operator guide](docs/docker-gpu.md) before downloading duplicates. Build again after source changes; production containers use the code baked into their images. See [model evaluation](docs/model-evaluation.md) and [verification](docs/verification.md).
 
-The new container-only GPU build and the model benchmark must still be executed on the target workstation. Offline CI does not establish autonomous video quality.
+The [verification matrix](docs/verification.md) records workstation Docker builds, GPU tests, benchmark progress and the remaining acceptance gates.

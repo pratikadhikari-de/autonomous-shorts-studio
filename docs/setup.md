@@ -27,4 +27,4 @@ Only the documentation port is published. Stop production wrappers with Ctrl+C; 
 
 ## Status
 
-GPU container build, model acquisition and actual benchmark results are pending a workstation run. See [verification](verification.md).
+The workstation has built the Docker tools, renderer and Qwen speech images. Hardware access and model quality have separate checks in the [verification matrix](verification.md).
