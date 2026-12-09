@@ -9,6 +9,7 @@ import os
 from creative import (CRITERIA, TEXT, api, array, choose_model, fields, history, repeated,
                       request_json, unload, write_json)
 from hardware import ROOT
+import omniroute_client as gateway
 
 SPEAKERS = ("Ryan", "Aiden", "Vivian", "Serena")
 EFFECTS = ("none", "click", "creak", "pop", "whoosh", "thump")
@@ -16,7 +17,7 @@ TONES = ("none", "sine", "soft", "chime")
 NUMBER = {"type": "number"}
 COLOR = {**TEXT, "pattern": "^#[0-9a-fA-F]{6}$"}
 PLAN = fields(
-    title=TEXT, premise=TEXT, voice_size={"enum": ["0.6B", "1.7B"]},
+    title=TEXT, premise=TEXT, voice_size={"enum": ["82M", "0.6B", "1.7B"]},
     speaker={"enum": list(SPEAKERS)}, delivery=TEXT,
     background=COLOR, text_color=COLOR, accent=COLOR, caption_background=COLOR,
     music=fields(tone={"enum": list(TONES)}, bpm={"type": "integer"},
@@ -51,6 +52,14 @@ def fit_scene_times(plan, duration):
 
 
 def voice_size():
+    if gateway.backend() == "omniroute":
+        engine = os.environ.get("STUDIO_LOCAL_VOICE", "kokoro")
+        if engine == "kokoro":
+            return "82M"
+        requested = os.environ.get("STUDIO_QWEN_SIZE", "1.7B")
+        if engine != "qwen3" or requested not in ("0.6B", "1.7B"):
+            raise ValueError("Choose kokoro or an explicit Qwen speech size in API mode")
+        return requested  # The isolated speech worker checks actual GPU fit.
     from hardware import probe
     hw = probe()
     free = max((gpu["free_gib"] for gpu in hw["gpus"]), default=0)
@@ -70,11 +79,16 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
     visual_contract = os.environ.get("STUDIO_SCENE_CONTRACT", "svg")
     if visual_contract not in ("svg", "typed"):
         raise ValueError("Unknown scene contract")
-    installed = {item["name"]: item["digest"] for item in api("tags")["models"]}
     configuration = {"model": model, "scene_model": scene_model, "topic": topic,
                      "duration": duration, "feedback": feedback, "voice_size": size,
-                     "contract": 4, "visual_contract": visual_contract, "comedy": comedy,
-                     "digests": {tag: installed[tag] for tag in {model, scene_model}}}
+                     "contract": 4, "visual_contract": visual_contract, "comedy": comedy}
+    if gateway.backend() == "omniroute":
+        configuration.update(backend="omniroute", contract=5, approved_patterns=gateway.check_policy(),
+                             speech_engine=os.environ.get("STUDIO_LOCAL_VOICE", "kokoro"),
+                             json_mode=os.environ.get("STUDIO_OMNIROUTE_JSON_MODE", "prompt"))
+    else:
+        installed = {item["name"]: item["digest"] for item in api("tags")["models"]}
+        configuration["digests"] = {tag: installed[tag] for tag in {model, scene_model}}
     request = directory / "request.json"
     if request.exists() and json.loads(request.read_text()) != configuration:
         raise ValueError("Checkpoint configuration differs; use a new directory")
@@ -206,12 +220,16 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
         story = {"title": plan["title"], "premise": plan["premise"], "style": "generated",
                  "direction": {key: value for key, value in plan.items() if key not in ("title", "premise", "scenes")},
                  "scenes": scenes}
+        if gateway.backend() == "omniroute":
+            story["direction"]["speech_engine"] = configuration["speech_engine"]
         write_json(directory / "selected.json", story)
     finally:
         try:
             if active:
                 unload(active)
             evidence["unloaded"] = True
+            if gateway.backend() == "omniroute":
+                evidence["local_model_loaded"] = False
         finally:
             write_json(evidence_path, evidence)
     return directory / "selected.json"

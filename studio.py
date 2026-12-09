@@ -17,6 +17,7 @@ import time
 from animation import render_html
 from creative import ACTIONS, MODES, MONARCH_STAGES, api, choose_model, develop, write_json
 from hardware import ROOT, probe, select
+import omniroute_client as gateway
 from media import (audio_lengths, digest, export_captions, mix, render, retime_voice, review_board,
                    run_job, runtime_env, speech_tempo, timeline, verify, verify_asr, verify_readability,
                    verify_sync)
@@ -208,8 +209,9 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
             workers=1, creative_session=None, target_seconds=None):
     validate(story)
     if story.get("style") == "generated":
-        speech = "qwen3"
-        os.environ["STUDIO_QWEN_SIZE"] = story["direction"]["voice_size"]
+        speech = story["direction"].get("speech_engine", "qwen3")
+        if speech == "qwen3":
+            os.environ["STUDIO_QWEN_SIZE"] = story["direction"]["voice_size"]
     identity = story if target_seconds is None else {"story": story, "target_seconds": target_seconds}
     canonical = json.dumps(identity, sort_keys=True, ensure_ascii=False)
     ident = hashlib.sha256(canonical.encode()).hexdigest()[:20]
@@ -369,7 +371,7 @@ def main():
                             session = args.story.resolve().parent
                     else:
                         model = choose_model(args.model)
-                        if api("ps")["models"]:
+                        if gateway.backend() == "ollama" and api("ps")["models"]:
                             raise RuntimeError("Wait for the current Ollama inference session to finish")
                         story, session = develop(model, style, OUT, validate, session=args.creative_dir,
                                                  target_seconds=args.duration)

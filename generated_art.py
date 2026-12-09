@@ -38,8 +38,11 @@ def text(value, limit):
 def _validate_direction(plan, duration):
     if not text(plan["title"], 90) or not text(plan["premise"], 800):
         raise ValueError("title or premise length")
-    if plan["voice_size"] not in ("0.6B", "1.7B") or plan["speaker"] not in SPEAKERS or not text(plan["delivery"], 240):
+    if plan["voice_size"] not in ("82M", "0.6B", "1.7B") or plan["speaker"] not in SPEAKERS or not text(plan["delivery"], 240):
         raise ValueError("voice settings")
+    engine = plan.get("speech_engine", "kokoro" if plan["voice_size"] == "82M" else "qwen3")
+    if engine not in ("kokoro", "qwen3") or (engine == "kokoro") != (plan["voice_size"] == "82M"):
+        raise ValueError("inconsistent speech engine and model size")
     if any(not HEX.fullmatch(plan[name]) for name in ("background", "text_color", "accent", "caption_background")):
         raise ValueError("palette must use six-digit hex colors")
     music = plan["music"]

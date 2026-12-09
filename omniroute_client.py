@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -68,8 +69,7 @@ def check_policy():
     if (not isinstance(settings, dict) or settings.get("freeAccessPolicy") != "strict"
             or settings.get("hidePaidModels") is not True or settings.get("excludeTosAvoid") is not True
             or not isinstance(allow, list) or not allow
-            or not all(isinstance(item, str) and "/" in item and item.split("/")[0].isalnum()
-                       or isinstance(item, str) and "/" in item and item.split("/")[0].replace("-", "").isalnum()
+            or not all(isinstance(item, str) and re.fullmatch(r"[a-zA-Z0-9_-]+/[^\s]+", item)
                        for item in allow)):
         raise GatewayUnavailable("Enable strict free access, hide paid models, exclude ToS-avoid, "
                                  "and a provider-qualified model allowlist in OmniRoute")

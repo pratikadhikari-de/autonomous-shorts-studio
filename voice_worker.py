@@ -83,8 +83,11 @@ def run(engine, size, device, folder, reference_dir=None):
         else:
             speed = {"think": .94, "shock": 1.05, "jump": 1.08, "fall": .96,
                      "spin": 1.03, "dodge": .94}.get(scene["action"], 1.0)
+            cast = {"Vivian":"af_heart", "Serena":"af_sarah", "Ryan":"am_michael", "Aiden":"am_adam"}
+            voice = cast.get(scene.get("voice", story.get("direction", {}).get("speaker")),
+                             "af_heart" if human else "am_michael")
             chunks = [a.detach().cpu().numpy() if hasattr(a,"detach") else a
-                      for _,_,a in model(text, voice="af_heart" if human else "am_michael", speed=speed)]
+                      for _,_,a in model(text, voice=voice, speed=speed)]
             wav, sr = np.concatenate(chunks), 24000
         wav = np.asarray(wav).reshape(-1)
         if not len(wav) or not np.isfinite(wav).all() or np.max(np.abs(wav)) < 1e-5:
