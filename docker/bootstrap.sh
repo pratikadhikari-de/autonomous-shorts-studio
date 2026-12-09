@@ -27,4 +27,6 @@ docker pull ollama/ollama:0.40.13@sha256:b2f0122c476bc9fe7ce679d8bb4bd555351e25e
 "${compose[@]}" run --rm -T tools python -m mkdocs build --strict -d /studio/output/site
 "${compose[@]}" build speech renderer
 "${compose[@]}" run --rm -T speech python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0), (torch.ones(2, device="cuda") + 1).tolist())'
+"${compose[@]}" run --rm -T renderer node third_party/hyperframes/packages/cli/bin/hyperframes.mjs --version
+"${compose[@]}" run --rm -T renderer ffmpeg -v error -f lavfi -i color=size=320x240:rate=30 -t 1 -c:v h264_nvenc -f null -
 printf 'Container images built; use docker/acquire.sh to prepare weights.\n'

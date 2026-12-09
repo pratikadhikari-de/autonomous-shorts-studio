@@ -1,13 +1,14 @@
 # Autonomous Shorts Studio
 
-A local production pipeline for procedural 2D comedy Shorts. Ollama develops storyboards, isolated speech workers voice them, and Chrome and FFmpeg render original vector animation. All six upstream repositories are pinned as submodules. Publishing is dry-run.
+A local, code-rendered 2D production pipeline. Docker is the supported runtime and build environment; no host Python, Node.js, Bun, Ollama or FFmpeg installation is required. All six upstream repositories remain pinned as Git submodules. Publishing is disabled.
 
 ```bash
-export STUDIO_OLLAMA_MODELS=/path/to/ollama/models
-STUDIO_QWEN_SIZE=1.7B docker/produce.sh butterfly 45 qwen3:8b
+git submodule update --init --recursive
+bash docker/bootstrap.sh
+bash docker/acquire.sh qwen3:8b qwen3.8:27b qwen3-coder:30b
+bash docker/benchmark-scenes.sh
 ```
 
-Build and prepare the isolated speech and renderer images first. [Docker GPU production](docs/docker-gpu.md)
+If you already have model weights, see the [Docker migration and operator guide](docs/docker-gpu.md) before downloading duplicates. Build again after source changes; production containers use the code baked into their images. See [model evaluation](docs/model-evaluation.md) and [verification](docs/verification.md).
 
-
-See the [installation and operator guide](docs/setup.md), [architecture](docs/architecture.md), and [verification matrix](docs/verification.md). The host profile assumes an installed local Ollama tag and uses workspace storage for model and build caches.
+The new container-only GPU build and the model benchmark must still be executed on the target workstation. Offline CI does not establish autonomous video quality.

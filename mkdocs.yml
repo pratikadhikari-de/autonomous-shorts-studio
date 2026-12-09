@@ -9,7 +9,7 @@ theme:
 nav:
   - Overview: index.md
   - Getting started: setup.md
-  - Docker GPU production: docker-gpu.md
+  - Docker-only production: docker-gpu.md
   - Architecture: architecture.md
   - Hardware and models: hardware.md
   - Model evaluation: model-evaluation.md

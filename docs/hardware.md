@@ -45,3 +45,7 @@ The listening benchmark uses ten shared lines with randomized labels. Keep `answ
 ## Role-specific model policy
 
 The inference service memory limit is sized on the host before Docker startup; the HTTP client limit is not the LLM limit. Installed tags are checked against an estimated RAM budget, and reviewers must advertise vision. The writing baseline remains Qwen3 8B; larger scene and review candidates are hypotheses until evaluated. A local ranking file may override the candidate order only for matching installed model digests with at least ten successful trials. See [model evaluation](model-evaluation.md).
+
+## Container-only revision
+
+The host shell now performs only Docker and capacity preflight; model and media runtimes are baked into images. Existing model weights may be reused as data. The container hardware report is output/hardware-container.json and describes its own cgroup view, not a new independent measurement of the host. The historical benchmark numbers above are unchanged. See [Docker production](docker-gpu.md) for current commands.

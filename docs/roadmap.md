@@ -1,6 +1,6 @@
 # Roadmap
 
-**On hold.** The plans below describe earlier milestones. The latest go/no-go decision and conditions for any future evaluation are in the [development log](development-log.md).
+**Corrective experiments approved; unattended production remains no-go.** The plans below describe earlier milestones. The latest go/no-go decision and conditions for any future evaluation are in the [development log](development-log.md).
 
 ## Local verification sequence
 

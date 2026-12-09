@@ -1,44 +1,85 @@
-# Docker GPU production
+# Docker-only production
 
-The supervised baseline ran in Docker. The [topic-only autonomous test](development-log.md) failed and development is stopped. The writer shares only Ollama's private loopback network. The speech and renderer containers have networking disabled. Cached model weights, pinned upstream renderer artifacts and the episode directory are mounted locally. No inference provider, image generator, publishing service or paid API is used.
+This supersedes the earlier host-dependent Docker profile. The approved experiment uses a container-owned build of the six pinned upstreams and a serial pipeline. The earlier supervised video and failed autonomous run remain historical evidence in the [development log](development-log.md).
 
-## Prepare the images
+## 1. Host prerequisites and storage
 
-The CUDA Container Device Interface must already expose `nvidia.com/gpu=all` in your Docker context. Run the preflight from the project directory.
+Install or retain Docker Engine, a recent Compose plugin, Git, Bash and normal shell utilities (including flock), NVIDIA driver and working CDI configuration. No application language runtime is required on the host. The bootstrap first checks available RAM and workspace space, then checks Docker storage if accessible, the six submodule pins and GPU visibility. It reserves host memory and caps the Ollama service at 35 GiB, lightweight clients at 2 GiB and workers at up to 12 GiB. It refuses to build if accessible Docker storage has less than 30 GiB free. This is a conservative floor, not a guarantee of build capacity; optional images require additional space.
 
-```bash
-docker run --rm --pull=never --network none --device nvidia.com/gpu=all \
-  ubuntu:22.04 nvidia-smi
-export STUDIO_OLLAMA_MODELS=/path/to/ollama/models
-docker compose -f compose.gpu.yaml config -q
-docker build --network host --target speech -f docker/studio.Dockerfile \
-  -t autonomous-shorts-studio-speech:local .
-docker build --network host --target renderer -f docker/studio.Dockerfile \
-  -t autonomous-shorts-studio-renderer:local .
-```
+The workstation previously had approximately 20 GiB on its root filesystem and much more on its workspace NVMe. Verify Docker's actual data-root before building. Move Docker storage only with explicit owner approval; never prune indiscriminately.
 
-The image build needs access to public package registries. Production requires the Ollama executable and matching libraries in the paths selected by `STUDIO_OLLAMA_BINARY` and `STUDIO_OLLAMA_LIBRARIES`. Their defaults are `/usr/local/bin/ollama` and `/usr/local/lib/ollama`. The process itself runs entirely inside the CUDA container. HyperFrames uses the pinned build in `third_party/hyperframes` and the local GSAP dependency. Acquire Qwen3-TTS CustomVoice 1.7B or 0.6B in the workspace Hugging Face cache at `.cache/huggingface` and place the Faster Whisper Base English checkpoint at `.cache/whisper-base.en` before using the offline profile.
-
-## Reproduce the supervised baseline
+## 2. Build
 
 ```bash
-STUDIO_QWEN_SIZE=1.7B docker/produce.sh butterfly 45 qwen3:8b
+bash docker/bootstrap.sh
 ```
 
-The writer produces the storyboard and verifies positive GPU offload. It unloads the model and the script stops its container before launching speech. Qwen3-TTS synthesizes the dialogue with CUDA. The renderer reuses the speech checkpoint, composes the vector scenes and encodes the video with local Chromium and FFmpeg. The explicit duration is allocated in whole frames and FFprobe checks that the 45-second output contains exactly 1,350 frames at 30 FPS.
+This checks pins, pulls the official Ollama 0.40.13 image pinned by index digest, builds the tools, speech and renderer images, runs offline tests and strict MkDocs, checks a real CUDA tensor operation and attempts NVENC encoding. The renderer builds GSAP, the Lemo toolkit and HyperFrames from the checked-out upstream sources inside the image. No host executables, node_modules or virtual environments are mounted. Source is baked into images; rebuild after changes. Initial image and package acquisition require network access.
 
-The final episode includes the MP4, storyboard, original animation composition, voice WAVs, soundtrack, SRT captions, representative frames and verification report. See the [verification record](verification.md) for run evidence.
+## 3. Acquire weights explicitly
 
-## Monarch facts
-
-The narration follows one monarch through an egg laid on milkweed, hatching, caterpillar growth and molting, the chrysalis, emergence, adult activity, egg laying and death. The scenes represent biological stages and do not imply that these events occur in 45 seconds. [U.S. Fish and Wildlife Service](https://www.fws.gov/species/monarch-danaus-plexippus) · [Monarch Joint Venture](https://monarchjointventure.org/monarch-biology/life-cycle/)
-
-## Corrected experimental autonomous workflow
-
-The shell preflight reserves 8 GiB of available host RAM and caps the Ollama service at 35 GiB. Set STUDIO_WRITER_MODEL, STUDIO_SCENE_MODEL or STUDIO_REVIEW_MODEL to override installed candidates explicitly. STUDIO_QWEN_SIZE=auto selects the speech size by available GPU memory before planning. Use a new directory for the changed checkpoint contract; subsequent attempts in that directory reuse the accepted plan and scenes. Old failed evidence remains unchanged.
+Use the default persistent directory .cache/ollama/models or point STUDIO_OLLAMA_MODELS at the existing Ollama **models directory** (containing manifests and blobs). It is only data, not a host executable. Preserve it and stop any host model server using it before running the container workflow.
 
 ```bash
-STUDIO_DIRECTOR_DIRECTORY=output/creative/contract-v2-trial bash docker/autonomous.sh 'A funny robot loses its own instruction manual' 20
+export STUDIO_OLLAMA_MODELS=/absolute/path/to/existing/models
+bash docker/acquire.sh --speech-only
 ```
 
-This is experimental, not a successful production acceptance. The technical gates reject partial ASR results as well as failed readability or synchronization.
+The above reuses existing LLM weights without updating their tags and acquires the two Qwen CustomVoice models and Faster Whisper Base English if missing. If the needed LLM tags are absent, explicitly pull them:
+
+```bash
+bash docker/acquire.sh qwen3:8b qwen3.8:27b qwen3-coder:30b
+```
+
+Acquisition containers may access the internet; production jobs cannot. The Ollama model directory is read-only during inference. Hugging Face weights persist in .cache/huggingface and outputs in output/. No generated videos, cache contents or reference voices belong in Git. Weight revisions and all transitive package wheels are not yet hash-locked.
+
+## 4. Approved visual benchmark
+
+```bash
+bash docker/benchmark-scenes.sh
+```
+
+Three models, ten identical briefs and two contracts give 60 trials, with up to three attempts per trial. The benchmark client shares Ollama's private network and PID namespace to sample runner memory; it does not share the host PID namespace. It unloads models serially, stops Ollama and renders accepted scenes in a separate offline container. Resume the same run with:
+
+```bash
+STUDIO_BENCHMARK_DIRECTORY=output/benchmarks/scenes/EXISTING_RUN bash docker/benchmark-scenes.sh
+```
+
+Failed completed trials are retained, not silently retried; use a new run directory for changed configurations. See [model evaluation](model-evaluation.md) for scorecard interpretation. A missing model or insufficient RAM produces BLOCKED evidence rather than automatic model acquisition.
+
+## 5. Production trials
+
+```bash
+bash docker/produce.sh butterfly 45 qwen3:8b
+STUDIO_SCENE_CONTRACT=typed STUDIO_DIRECTOR_DIRECTORY=output/creative/typed-trial bash docker/autonomous.sh 'A funny robot loses its own instruction manual' 20
+```
+
+The first is the previously supervised-style baseline. The second is experimental. Use svg instead of typed to compare the original interface. Set STUDIO_WRITER_MODEL, STUDIO_SCENE_MODEL or STUDIO_REVIEW_MODEL to select an installed model. STUDIO_QWEN_SIZE=auto uses available VRAM. All major GPU stages run serially; the wrapper lock prevents overlapping wrapper jobs. The renderer requires a validated speech checkpoint and cannot load a speech model. Manual Compose commands bypass the wrapper lock.
+
+The director rejects incomplete technical gates (including PARTIAL ASR). Visual review samples three frames per scene; human playback is still required for comedy timing and motion assessment.
+
+## 6. Optional voice benchmark containers
+
+```bash
+docker compose build kokoro chatterbox
+docker compose run --rm -T acquire-kokoro
+docker compose run --rm -T acquire-chatterbox
+docker compose run --rm -T speech python benchmark_voices.py qwen-small qwen-large --device cuda --output output/benchmarks/voice-qwen
+docker compose run --rm -T kokoro python benchmark_voices.py kokoro --output output/benchmarks/voice-kokoro
+docker compose run --rm -T chatterbox python benchmark_voices.py turbo nano --device cuda --output output/benchmarks/voice-chatterbox
+```
+
+Run these one at a time, with Ollama stopped. Qwen VoiceDesign is optional: run acquire-speech with the command python fetch_models.py qwen-design before evaluating qwen-design. Optional images have not yet been built on the workstation. The current autonomous route uses Qwen CustomVoice; voice alternatives are benchmarkable, not yet automatically ranked across containers.
+
+## 7. Documentation and shutdown
+
+```bash
+docker compose up -d docs
+docker compose stop docs
+```
+
+MkDocs is available only on http://localhost:8000. Production wrappers clean up their own Compose projects. Do not remove persistent model data when stopping services.
+
+## Acceptance
+
+The Docker-only configuration and offline tool image are checked by CI. The heavyweight image builds, GPU smoke tests, model acquisition, actual rendered benchmark and three autonomous videos still require workstation evidence. The no-go for unattended/public production remains.

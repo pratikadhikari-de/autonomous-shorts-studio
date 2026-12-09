@@ -74,3 +74,18 @@ Automated CI has been added for unit tests, offline preparation and strict docum
 Commits 7283a52 and d71e937 implement role-aware installed-model selection, Ollama service budget checks, vision capability checks, hardware-selected TTS size, validated per-scene checkpoints, malformed-response retries, mandatory technical gates and three frame samples per scene. GitHub Actions run 48316850155 completed successfully (offline tests, prepare-only compilation and strict MkDocs). These are regression checks, not a new successful autonomous video. The project remains no-go for unattended production until local inference and rendering acceptance passes.
 
 The visual reviewer still sees static samples, not video motion or audio. A raw SVG contract is retained; typed scene compilation is a separate experiment. Memory budgets and role rankings are estimates or hypotheses unless supported by task-specific benchmark results.
+
+## Container-only corrective iteration
+
+Remote GitHub Actions run [48318911465](https://github.com/pratikadhikari-de/autonomous-shorts-studio/actions/runs/48318911465) at a04187ae succeeded: shell syntax, Compose configuration, Docker tools image build, 25/25 offline tests inside a read-only network-disabled container, prepare-only compilation and strict MkDocs inside containers. The new tests exercise typed geometry validation and renderer speech-checkpoint reuse. Subsequent commits add wrapper serialization, host-installer retirement, benchmark summary coverage and operating documentation. Check the latest CI run separately.
+
+| Acceptance gate | Status |
+| --- | --- |
+| Container-only tools build and offline tests | PASS at cited commit |
+| CUDA speech and renderer image builds from clean source | PENDING on workstation |
+| Official Ollama image GPU/CDI and NVENC smoke checks | PENDING on workstation |
+| Ten-scene two-contract comparison across three models | IMPLEMENTED; not executed |
+| Human visual and listening ratings | PENDING |
+| Autonomous final production and publication | NO-GO; publishing disabled |
+
+Do not treat the earlier GPU video evidence as validation of the revised Docker images. The approved experiment is intended to identify the best model and scene interface, not to assume one. No upstream source modifications were made.

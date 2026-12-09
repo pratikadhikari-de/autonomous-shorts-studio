@@ -67,3 +67,7 @@ These are design options and acceptance criteria for a future decision. The proj
 ## Corrective branch update
 
 The remote review fixes the software defects without changing any upstream pins. No new workstation trial has been performed. See [model evaluation](model-evaluation.md) for role-specific candidates and [verification](verification.md) for the regression evidence. The no-go decision is not overturned.
+
+## Approved container-only corrective experiment
+
+The owner approved the ten-scene comparison and required container-only application execution. The branch now builds all dependencies in Docker, uses an official pinned Ollama image rather than host binary/library mounts, isolates speech backends, retires the host installer and adds a bounded typed scene compiler alongside raw SVG. Benchmark inference and rendering run in distinct serial phases. Prior caches and failed evidence are retained. Offline container CI passed 25 tests at a04187ae; subsequent changes add further regression coverage. No new workstation benchmark or heavyweight GPU build has been executed by the remote reviewer. Production remains no-go pending local acceptance.
