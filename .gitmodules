@@ -7,3 +7,15 @@
 [submodule "third_party/shortube"]
 	path = third_party/shortube
 	url = https://github.com/alimaandev/shortube.git
+
+[submodule "third_party/qwen3-tts"]
+	path = third_party/qwen3-tts
+	url = https://github.com/QwenLM/Qwen3-TTS.git
+
+[submodule "third_party/chatterbox"]
+	path = third_party/chatterbox
+	url = https://github.com/resemble-ai/chatterbox.git
+
+[submodule "third_party/lemo-opuscar"]
+	path = third_party/lemo-opuscar
+	url = https://github.com/lemomo-ai/lemo-opuscar.git
