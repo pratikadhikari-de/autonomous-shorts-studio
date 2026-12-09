@@ -33,6 +33,8 @@ The script initializes only required renderer and Kokoro gitlinks, pulls the ver
 
 The private and egress networks use two small explicit subnets so Docker can start the gateway even when its automatic address pools are exhausted. If the defaults overlap another network on your host, set `STUDIO_API_PRIVATE_SUBNET` and `STUDIO_GATEWAY_EGRESS_SUBNET` to two unused, nonoverlapping subnets in `.env` before first startup. No daemon configuration change is required.
 
+On this workstation the dashboard and private network start, but the rootless daemon's `--iptables=false` flag prevents normal bridge egress. A public HTTPS control succeeds over the daemon's host network. Keep the provider allowlist closed until the bridge can reach official providers. Changing and restarting the shared Docker daemon requires owner approval.
+
 ## 2. Connect accounts and enforce strict policy
 
 ### Provider registration and approval
