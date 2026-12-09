@@ -1,6 +1,32 @@
 # Verification
 
-## Evidence — 9 December 2026
+## Docker GPU model runs — 9 December 2026
+
+The host driver and NVML now match at `595.112.07`. Rootless Docker CDI exposes the RTX 4070 Laptop GPU. The writing tests ran in an Ollama container with external networking disabled. Each candidate completed two structured runs and unloaded.
+
+| Model | GPU allocation | Trial wall times | Observation |
+| --- | ---: | --- | --- |
+| Qwen3 8B Q4_K_M | 5.20 GiB | 109.3 s, 4.8 s | Full offload. Selected to write the monarch episode. |
+| Qwen3.8 27B Q4_K_M | 5.56 GiB of 17.13 GiB | 173.5 s, 81.5 s | Partial offload and about 16 GiB of runner RSS at peak. |
+| Llama 3.2 3B Q4_K_M | 2.39 GiB | 8.7 s, 4.2 s | Fastest tested model. Completed the same schema check. |
+
+Raw benchmark reports are in `output/benchmarks/docker-gpu/`. The saved butterfly storyboard used all eight ordered stages, completed in 150.9 s including a 66.8 s model load, and confirmed model release. The offline Docker regression suite passed 13 tests, including exact frame budgeting and the monarch stage contract.
+
+
+## Monarch acceptance run
+
+Episode `output/14d6a44030a286b454e5/` contains the 45-second MP4, storyboard, original and fitted narration, soundtrack, SRT captions, screenshots and verification reports. Qwen3 8B wrote the eight-stage storyboard in the isolated writer container. Both CustomVoice checkpoints synthesized the same two lines on CUDA. The 0.6B model took 18.2 s and reserved 2.19 GiB at peak. The selected 1.7B model took 23.6 s and reserved 4.12 GiB. During full narration, the 1.7B worker took 77.9 s and reserved 4.13 GiB at peak.
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Offline production | PASS | Writer used private loopback. Speech and rendering ran with network disabled. |
+| Frame count and duration | PASS | FFprobe verified 1,350 frames at 30 FPS, 1080 × 1920, and a 45.000-second MP4. |
+| GPU encode and decode | PASS | H.264 NVENC output decoded end to end. Original PCM was muxed with a 45-second boundary. |
+| Captions and audio sync | PASS | All eight cues passed readability and waveform alignment. Narration tempo was adjusted by 12% for the fixed duration. |
+| Formal speech comparison | PARTIAL | Offline Whisper Small English matched seven lines exactly and changed the opening article of the last line from “The” to “A”. Whisper Base English matched the last line and disagreed on two phrases that Small verified. The two logs are `asr.log` and `asr-base-en.log` in the episode directory. |
+| Strict MkDocs build | PASS | Built in a disposable offline Python container. |
+
+## Historical checkout evidence — 9 December 2026
 
 Code baseline: e5633df4d169a50dee16d6684cf6c2a4296af996. Initial documentation commit: fcd13b855b1a13aa3ec30f7d49aad698551cbb5b.
 

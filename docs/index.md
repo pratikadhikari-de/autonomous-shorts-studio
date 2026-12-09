@@ -1,12 +1,13 @@
 # Autonomous Shorts Studio
 
-A local 2D comedy production system. The LLM writes a structured storyboard; existing open-source software generates speech and renders animation. No generative image or video models are required.
+A local 2D production pipeline for narrated nature shorts and procedural comedy. A local language model writes the storyboard, a speech model delivers the narration, and the renderer animates vector artwork from the repository.
 
-**Current milestone: integration draft V0.1.** The current renderer has one office setting, two procedural characters and four actions. This is not yet a production-ready Shorts channel.
+The Docker GPU profile uses offline model weights, keeps its production stages isolated, and saves an independently verified video package for review.
 
 ## Start here
 
-- [Getting started](setup.md): installation, demo and operating commands.
+- [Docker GPU production](docker-gpu.md) covers the offline acceptance run.
+- [Host setup reference](setup.md) records the earlier host baseline.
 - [Architecture](architecture.md): data and execution flow.
 - [Hardware and models](hardware.md): resource selection and limits.
 - [Upstream dependencies](upstreams.md): pinned repositories and integration status.

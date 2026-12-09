@@ -1,33 +1,43 @@
 # Hardware and models
 
-## Planning policy
+## This workstation
 
-The current Linux probe reads /proc/meminfo, cgroup v2 memory limits, CPU affinity, disk free space and nvidia-smi. NVIDIA CUDA is the initial GPU target; unsupported accelerators fall back to CPU. The thresholds are conservative engineering heuristics, not certified model requirements.
+**GPU status after the reboot.** NVIDIA kernel driver and NVML now match at 595.112.07. Rootless Docker CDI sees the RTX 4070 Laptop GPU with 8,188 MiB of VRAM. See the [Docker GPU results](verification.md) for measured model offload. The table below records the earlier host baseline.
 
-Setup rejects less than 6 GiB available RAM or 15 GiB free disk. The LLM budget is the maximum of available RAM minus 4 GiB and free VRAM minus 2 GiB.
+The machine-readable report is stored at `output/hardware-capabilities.json`. The workspace is on an ext4 NVMe volume. The host preflight measured 62.46 GiB total RAM, 19.42 GiB available at baseline, and 657.24 GiB free on the workspace volume. The 32 GiB swapfile already held about 19.7 GiB. Free RAM fluctuated with other host applications. The root filesystem had about 1 GiB free, so asset caches and renderer scratch use the workspace.
 
-| LLM candidate | Estimated budget | Free disk |
-| --- | ---: | ---: |
-| Qwen3 32B | 24 GiB | 45 GiB |
-| Qwen3 14B | 12 GiB | 30 GiB |
-| Qwen3 8B | 7 GiB | 22 GiB |
-| Qwen3 4B | 4 GiB | 15 GiB |
-| Qwen3 1.7B | Lower | 15 GiB |
-
-These are candidate tags, not an exhaustive model ranking or a guarantee of inference success. Context length, quantization and runtime memory overhead must be measured.
-
-## Voice order
-
-| Candidate | Eligibility |
+| Component | Observed |
 | --- | --- |
-| Qwen3-TTS 1.7B CUDA | VRAM >=10 GiB, RAM >=10 GiB, disk >=25 GiB |
-| Chatterbox Turbo CUDA | VRAM >=5 GiB, RAM >=8 GiB, disk >=20 GiB |
-| Qwen3-TTS 0.6B CPU | RAM >=12 GiB, disk >=22 GiB |
-| Chatterbox Nano CPU | RAM >=8 GiB |
-| Kokoro CPU | Fallback |
+| Operating system | Ubuntu 22.04.5 LTS, x86-64 |
+| CPU | Intel Core i7-13650HX, 14 physical cores, 20 threads |
+| GPU | GeForce RTX 4070 Laptop GPU. Driver module 595.99.02 and NVML 595.112 did not match. NVML could not read live VRAM. |
+| CUDA | System toolkit 11.5. GPU inference remains blocked by the driver mismatch. |
+| Runtime | Python 3.10.12 shell, Python 3.11 isolated workers, Node 24.21.0, workspace Bun 1.4.4, FFmpeg 4.4.2, Ollama 0.40.13 |
+| Docker | Rootless Docker 29.10, runc, no NVIDIA runtime. Verified 512 MiB memory, 64 PID limit and no external network. The daemon rejected CPU quota. |
 
-Available memory is checked again before speech. Only installed engines can run. Voice quality and actual fit need a listening and inference benchmark. Chatterbox is archived research, not a maintained production service.
+## LLM trials
 
-## Operational limits
+The fixed prompt requested a two-line lost-and-found joke as JSON. Quantizations below come from Ollama's installed model metadata. Each completed run used a 4,096-token context and CPU execution, with explicit unload verified using the process API. Measurement files are in `output/benchmarks/`.
 
-The recommended render-worker count is currently advisory; it is not passed to the renderer. There is no Docker Compose setup, adaptive LLM retry, or measured hardware calibration yet. Serial execution is deliberate to reduce peak memory.
+| Model | Quantization | Result |
+| --- | --- | --- |
+| Qwen3 8B | Q4_K_M | Two valid joke objects, 78.0 s and 64.7 s on a busy host. Selected for the demo storyboards. |
+| Llama 3.2 3B | Q4_K_M | Two valid joke objects, 34.8 s and 32.5 s. One punchline worked as a character gag and one lacked a clear payoff. Available by explicit model choice. |
+| Qwen3.8 27B | Q4_K_M | The first run was blocked by the 24.0 GiB RAM headroom requirement. |
+| Qwen3-Coder 30B | Q4_K_M | The first run was blocked by a 24.9 GiB requirement. The coding focus gives it lower priority for this evaluation. |
+
+Qwen3 8B produced the first evaluated storyboard in approximately 9.8 minutes when the host was busy. The Ollama process table reported a 5.9 GB CPU allocation. The initial benchmark missed the external `llama-server` process by name. A subsequent process inspection measured about 5.71 GiB RSS for that process. The benchmark helper now matches both runner executable names.
+
+Alternative instruction-focused candidates include [Ministral 3 8B Q4_K_M](https://ollama.com/library/ministral-3%3A8b), [Mistral Small 3.2 24B Q4_K_M](https://ollama.com/library/mistral-small3.2/tags) and [Gemma 4 E4B](https://ollama.com/library/gemma4/tags). Larger contexts and higher precision increase the memory budget. The selected 4,096-token context covers the current storyboard schema, scoring and limited recent history.
+
+## Speech
+
+Kokoro 82M CPU ran twice on the baseline script. Worker peak RSS was 1,045 MiB and 1,018 MiB. Loading took 19.0 s and 17.5 s on the busy host. Four lines took 33.8 s and 20.2 s. The studio records the worker's exit and WAV checksums before video compilation. Kokoro uses two built-in presets and action-specific delivery speed.
+
+```bash
+python benchmark_llm.py qwen3:8b llama3.2:3b
+python benchmark_llm.py --context 2048 qwen3:8b ministral-3:8b
+python benchmark_voices.py kokoro qwen-small qwen-large qwen-design nano turbo
+```
+
+The listening benchmark uses ten shared lines with randomized labels. Keep `answer-key.json` closed while judging naturalness, emotion, pronunciation, character consistency and comic timing. Each take records loading, inference, peak worker RAM, peak allocated VRAM and worker release. No subjective listening score has been assigned by the project owner.

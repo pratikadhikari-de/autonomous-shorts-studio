@@ -1,33 +1,40 @@
 # Architecture
 
-## Execution sequence
+![Serial data flow from hardware preflight to the MP4 and dry-run manifest](assets/pipeline.svg)
 
-1. **Hardware preflight:** inspect available host RAM, NVIDIA VRAM, CPU affinity and free disk.
-2. **Story generation:** use Shortube's Ollama adapter; recent titles inform the prompt.
-3. **Validation:** restrict story keys, dialogue length, characters and available actions.
-4. **LLM unload:** request keep_alive=0 from the configured Ollama endpoint.
-5. **Speech:** launch a backend-specific Python worker, write WAV files and durations, then exit.
-6. **Animation:** compile an HTML/GSAP composition with measured speech timings.
-7. **Render:** invoke HyperFrames and write a dry-run publication manifest.
+The studio asks one local LLM to write pitches, score the pitches and direct the storyboard. The review scores originality, opening hook, setup, escalation, punchline, visual humor and feasibility. Prior titles and premises inform the reviewer. A normalized title and dialogue filter also checks completed and prepared episodes. Reviewer judgments and candidates are stored alongside selected boards under `output/creative/`.
 
-The stages run serially. Separate speech environments isolate incompatible dependencies. Failure of an eligible installed voice worker triggers the next candidate. There is no guaranteed capacity or measured maximum yet.
+The storyboard uses two actor slots, a setting, a short caption line and a motion for each beat. An empty line marks a deliberate silent beat. The renderer compiles the storyboard into deterministic SVG and GSAP. Measured speech duration sets scene timing and the caption remains on screen for at least 2.4 seconds. The speech worker exits before the render begins. Lemo contributes synthesized effects, caption box inspection and speech verification.
 
-## Source boundaries
+## Animation capabilities
 
-| Path | Responsibility |
+| Capability | Reusable implementation |
 | --- | --- |
-| hardware.py | Resource detection and heuristic selection |
-| setup.py | Host installation |
-| studio.py | Story validation, orchestration, scene compilation |
-| voice_worker.py | Speech adapters |
-| templates/episode.html | Procedural visual template |
-| third_party/ | Pinned upstream code, never edited |
-| output/ | Generated local episodes, ignored by Git |
+| Dialogue | Office background, human and robot rigs, speaker movement and mouth pulses |
+| Slapstick | Stage background, the same character rigs, jumps, falls, spins and dodges |
+| Absurd objects | Kitchen background, toaster and plug rigs with the same motion and timing contract |
+| Reactions | Surprise scaling, thinking tilt, action sounds |
+| Camera | Focused push-in on a thinking or surprised character |
+| Audio | Two voice personas, procedural music and action cues from Lemo |
+| Readability | High contrast captions within the portrait safe area, checked in Chrome |
+| Output | 1080 × 1920, 30 FPS, H.264/AAC, a full decode and three frames for review |
 
-## Episode contract
+## Checkpoints
 
-A story has a title and 3–6 scenes. Each scene has a speaker (human or robot), action (talk, jump, shock, think), and line (1–100 characters).
+The episode directory is keyed by a SHA-256 digest of the canonical storyboard. Each completed speech attempt is promoted after validating the WAV headers, samples and durations. Reuse verifies the stored WAV checksums. A published dry-run manifest includes a media checksum and renderer identifier. If the MP4 is missing or fails the checksum, a render can resume from speech. Prepare-only HTML lives under `preview/`.
 
-Each completed episode has story.json, index.html, WAV files, durations.json, voice-backend.json, short.mp4 and publication.json. The latter records dry-run status, not a YouTube video ID.
+### Decisions
 
-The content hash is an exact duplicate key, not semantic deduplication. No arbitrary LLM-generated code is executed.
+- **ADR 1 — Run model stages in order.** Ollama runs on the host. One short-lived speech worker owns its model. SQLite or a message broker would add deployment work without helping these single-host stages.
+- **ADR 2 — Use one production composition format.** HyperFrames consumes the studio's HTML and mixed audio. Lemo can render that same document through its `window.render(t)` interface for a comparable test. Lemo also supplies standalone utilities.
+- **ADR 3 — Keep scheduling and publishing local.** A dry-run manifest carries the video hash, title, premise, privacy and optional schedule fields. It contains no credentials.
+
+### Docker verification boundary
+
+```text
+Host studio and local models
+        |
+        +-- read-only first-party source --> Docker verifier
+                                             network off
+                                             2 CPUs, 512 MiB, 64 processes
+```
