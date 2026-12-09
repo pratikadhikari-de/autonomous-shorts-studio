@@ -120,6 +120,9 @@ def character(kind, role, x, y):
 
 def render_html(story, timings, audio_lengths, mixed_audio=False):
     style = story.get("style", "dialogue")
+    if style == "generated":
+        from generated_art import composition
+        return composition(story, timings, audio_lengths, mixed_audio)
     butterfly = style == 'butterfly'
     wall, floor, accent, props = SETTINGS['dialogue' if butterfly else style]
     if butterfly:

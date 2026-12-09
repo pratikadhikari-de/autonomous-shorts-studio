@@ -17,8 +17,9 @@ import time
 from animation import render_html
 from creative import ACTIONS, MODES, MONARCH_STAGES, api, choose_model, develop, write_json
 from hardware import ROOT, probe, select
-from media import (audio_lengths, digest, export_captions, mix, render, retime_voice, run_job,
-                   runtime_env, speech_tempo, timeline, verify, verify_asr, verify_readability, verify_sync)
+from media import (audio_lengths, digest, export_captions, mix, render, retime_voice, review_board,
+                   run_job, runtime_env, speech_tempo, timeline, verify, verify_asr, verify_readability,
+                   verify_sync)
 
 OUT = ROOT / "output"
 DEMO = {"title": "The office robot", "scenes": [
@@ -30,17 +31,25 @@ DEMO = {"title": "The office robot", "scenes": [
 
 def validate(story):
     if (not isinstance(story, dict) or not {"title", "scenes"} <= story.keys()
-            or story.keys() - {"title", "scenes", "style", "premise"}):
+            or story.keys() - {"title", "scenes", "style", "premise", "direction"}):
         raise ValueError("Invalid story fields")
     if not isinstance(story["title"], str) or not story["title"].strip() or len(story["title"]) > 90:
         raise ValueError("Invalid title")
-    if story.get("style", "dialogue") not in tuple(MODES):
+    if story.get("style", "dialogue") not in (*MODES, "generated"):
         raise ValueError("Unknown animation style")
     if "premise" in story and (not isinstance(story["premise"], str) or len(story["premise"]) > 1200):
         raise ValueError("Invalid premise")
     scenes = story["scenes"]
     if not isinstance(scenes, list) or not 3 <= len(scenes) <= 10:
         raise ValueError("Expected 3–10 scenes")
+    if story.get("style") == "generated":
+        from generated_art import validate_direction, validate_visual
+        validate_direction({**story["direction"], "title": story["title"],
+                            "premise": story["premise"], "scenes": scenes},
+                           sum(scene["seconds"] for scene in scenes))
+        for scene in scenes:
+            validate_visual(scene["visual"])
+        return story
     butterfly = story.get("style") == "butterfly"
     for s in scenes:
         if not isinstance(s, dict) or set(s) != {"speaker", "action", "line"}:
@@ -176,6 +185,9 @@ def manifest(path, story, checked, renderer, revision, channel=None, schedule=No
 def produce(story, prepare_only=False, *, stage="render", speech="kokoro", renderer="hyperframes",
             workers=1, creative_session=None, target_seconds=None):
     validate(story)
+    if story.get("style") == "generated":
+        speech = "qwen3"
+        os.environ["STUDIO_QWEN_SIZE"] = story["direction"]["voice_size"]
     identity = story if target_seconds is None else {"story": story, "target_seconds": target_seconds}
     canonical = json.dumps(identity, sort_keys=True, ensure_ascii=False)
     ident = hashlib.sha256(canonical.encode()).hexdigest()[:20]
@@ -210,7 +222,7 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
         return path
     publication = path / "publication.json"
     video = path / "short.mp4"
-    revision = [digest(ROOT / name) for name in ("animation.py", "monarch.py", "soundtrack.py",
+    revision = [digest(ROOT / name) for name in ("animation.py", "monarch.py", "generated_art.py", "soundtrack.py",
                                                "templates/episode.html")]
     if stage == "render" and publication.is_file() and video.is_file():
         try:
@@ -251,6 +263,8 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
     report = {"render": rendered, "media": checked, "speech_tempo": speed, "asr": verify_asr(path, story),
               "readability": verify_readability(path), "sync": verify_sync(path)}
     write_json(path / "verification.json", report)
+    if story.get("style") == "generated":
+        review_board(path, times)
     manifest(path, story, checked, renderer, revision)
     print(path, flush=True)
     return path

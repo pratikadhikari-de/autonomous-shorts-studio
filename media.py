@@ -145,6 +145,13 @@ def timeline(story, lengths, target_seconds=None):
     for scene, length in zip(story["scenes"], lengths):
         read_time = len("".join(scene["line"].split())) / 15 + 0.6
         times.append(max(2.4, read_time, length + SPEECH_OFFSET + 0.48))
+    if story.get("style") == "generated":
+        planned = [scene["seconds"] for scene in story["scenes"]]
+        if target_seconds is not None and sum(planned) != target_seconds:
+            raise ValueError("The local director's timeline differs from the requested duration")
+        if any(minimum > hold for minimum, hold in zip(times, planned)):
+            raise ValueError("Narration or captions exceed the local director's assigned scene times")
+        return planned
     if target_seconds is not None:
         frames = [math.ceil(duration * FPS) for duration in times]
         extra = target_seconds * FPS - sum(frames)
@@ -289,6 +296,21 @@ def export_captions(directory, story, times):
     write_json(directory / "captions.json", cues)
     run_job([sys.executable, str(LEMO / "core/render/srt.py"), str(directory / "captions.json"),
              str(directory / "captions.srt")], directory / "captions.log", timeout=30)
+
+
+def review_board(directory, times):
+    elapsed = 0.0
+    thumbs = directory / "review-frames"
+    thumbs.mkdir(exist_ok=True)
+    for i, duration in enumerate(times):
+        run_job(["ffmpeg", "-nostdin", "-y", "-v", "error", "-ss", str(elapsed + duration / 2),
+                 "-i", str(directory / "short.mp4"), "-vf", "scale=180:320", "-frames:v", "1",
+                 "-update", "1", str(thumbs / f"{i:02}.jpg")], thumbs / f"{i:02}.log", timeout=30)
+        elapsed += duration
+    rows = math.ceil(len(times) / 3)
+    run_job(["ffmpeg", "-nostdin", "-y", "-v", "error", "-framerate", "1",
+             "-i", str(thumbs / "%02d.jpg"), "-vf", f"tile=3x{rows}", "-frames:v", "1",
+             "-update", "1", str(directory / "review-board.jpg")], directory / "review-board.log", timeout=30)
 
 
 def verify_readability(directory):

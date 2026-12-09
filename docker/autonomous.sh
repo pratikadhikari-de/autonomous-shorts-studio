@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Pass a topic and duration to a local director; the pipeline handles execution only.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+: "${STUDIO_OLLAMA_MODELS:?Point STUDIO_OLLAMA_MODELS to your local Ollama model cache}"
+topic="${1:?Usage: docker/autonomous.sh 'topic' [seconds]}"
+duration="${2:-45}"
+project="${STUDIO_DIRECTOR_PROJECT:-studio-director-${UID}-$$}"
+workspace="${STUDIO_DIRECTOR_DIRECTORY:-output/creative/$project}"
+review_model="${STUDIO_REVIEW_MODEL:-qwen3.8:27b}"
+compose=(docker compose --project-name "$project" -f compose.gpu.yaml)
+trap '"${compose[@]}" down >&2' EXIT
+mkdir -p "$workspace" .cache
+feedback=()
+for attempt in 1 2; do
+  directory="$workspace"
+  if [[ "$attempt" != 1 ]]; then directory="$workspace/revision-$attempt"; fi
+  board="$directory/selected.json"
+  if [[ ! -s "$board" ]]; then
+    "${compose[@]}" run --rm -T writer python -u director.py plan \
+      --topic "$topic" --duration "$duration" --directory "$directory" "${feedback[@]}"
+  fi
+  "${compose[@]}" stop ollama >&2
+  "${compose[@]}" run --rm -T speech python -u studio.py resume "$board" \
+    --duration "$duration" --stage speech
+  if episode=$("${compose[@]}" run --rm -T renderer python -u studio.py resume "$board" \
+      --duration "$duration" --workers 2); then
+    episode="${episode##*$'\n'}"
+    if "${compose[@]}" run --rm -T writer python -u director.py review \
+        --topic "$topic" --duration "$duration" --directory "$episode" --model "$review_model"; then
+      printf 'Local reviewer approved: %s/short.mp4\n' "$episode"
+      exit 0
+    else
+      status="$?"
+      if [[ "$status" != 4 ]]; then exit "$status"; fi
+      feedback=(--feedback "$episode/director-review.json")
+    fi
+  else
+    printf 'Rendering failed for %s. Intermediate assets were preserved.\n' "$board" >&2
+    exit 1
+  fi
+done
+printf 'The local reviewer rejected both attempts. Review reports were preserved.\n' >&2
+exit 4

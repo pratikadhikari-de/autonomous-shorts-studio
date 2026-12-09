@@ -56,14 +56,15 @@ def run(engine, size, device, folder, reference_dir=None):
             continue
         line_start = time.monotonic()
         if engine == "qwen3":
-            kw = {"text":text,"language":"English","speaker":"Ryan" if human else "Aiden",
+            direction = story.get("direction", {})
+            kw = {"text":text,"language":"English","speaker":direction.get("speaker", "Ryan" if human else "Aiden"),
                   "max_new_tokens": 200}
             if size == "design":
                 persona = "A lively woman with a warm low voice." if human else "A dry, even male voice."
                 wavs, sr = model.generate_voice_design(
                     text=text, language="English", instruct=persona + " " + instructions[scene["action"]])
             elif size == "1.7B":
-                kw["instruct"] = instructions.get(scene["action"], "Warm, clear documentary narration.")
+                kw["instruct"] = direction.get("delivery", instructions.get(scene["action"], "Warm, clear documentary narration."))
                 wavs, sr = model.generate_custom_voice(**kw)
             else:
                 wavs, sr = model.generate_custom_voice(**kw)

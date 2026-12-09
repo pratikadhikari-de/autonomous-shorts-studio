@@ -25,15 +25,22 @@ def make_mix(folder):
     nature = story.get("style") == "butterfly"
     notes = {"dialogue": (55, 62, 67, 65), "slapstick": (48, 55, 51, 58),
              "objects": (58, 65, 69, 72), "butterfly": (55, 62, 67, 69, 71, 69, 64, 62)}
-    pattern = notes[story.get("style", "dialogue")]
-    clock = sfx.t_(0.42)
-    for beat in range(int(total / 0.45)):
+    direction = story.get("direction")
+    music = direction["music"] if direction else None
+    pattern = music["notes"] if music else notes[story.get("style", "dialogue")]
+    interval = 60 / music["bpm"] if music else .45
+    length = min(.60, interval * .94)
+    clock = sfx.t_(length)
+    harmonics = {"sine": 0, "soft": .19, "chime": .36}
+    for beat in range(int(total / interval)) if not music or music["tone"] != "none" else ():
         note = pattern[beat % len(pattern)] - (12 if beat % 4 == 0 else 0)
         frequency = 440 * 2 ** ((note - 69) / 12)
+        harmonic = harmonics[music["tone"]] if music else .19
         tone = (np.sin(2 * np.pi * frequency * clock)
-                + .19 * np.sin(2 * np.pi * 3 * frequency * clock))
-        envelope = np.exp(-clock * 8) * np.minimum(clock / .018, 1) * (1 - clock / .42)
-        sfx.add(mix, tone * envelope, beat * .45, gain=.037 if nature else .075)
+                + harmonic * np.sin(2 * np.pi * 3 * frequency * clock))
+        envelope = np.exp(-clock * 8) * np.minimum(clock / .018, 1) * (1 - clock / length)
+        gain = music["gain"] if music else (.037 if nature else .075)
+        sfx.add(mix, tone * envelope, beat * interval, gain=gain)
     elapsed = 0.0
     for i, (scene, duration) in enumerate(zip(story["scenes"], times)):
         if scene["line"]:
@@ -45,7 +52,11 @@ def make_mix(folder):
             sfx.add(mix, samples, elapsed + SPEECH_OFFSET, gain=gain)
         action = scene["action"]
         cue = ACTION_OFFSET + (.44 if action == "fall" else 0)
-        if nature:
+        if direction:
+            effect = scene["effect"]
+            if effect != "none":
+                sfx.add(mix, getattr(sfx, effect)(), elapsed + cue, gain=.08)
+        elif nature:
             if action in ("hatch", "emerge", "adult"):
                 effect = sfx.pop if action == "hatch" else sfx.whoosh
                 sfx.add(mix, effect(), elapsed + cue, gain=.045)

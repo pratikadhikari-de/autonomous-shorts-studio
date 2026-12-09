@@ -80,15 +80,17 @@ def choose_model(preferred=None, context=4096):
     return requested
 
 
-def request_json(model, prompt, schema, context=4096, seed=None):
+def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000, images=None):
     require_gpu = os.environ.get("STUDIO_REQUIRE_GPU") == "1"
-    options = {"num_ctx": context, "num_thread": 8 if require_gpu else 6, "num_predict": 1000}
+    options = {"num_ctx": context, "num_thread": 8 if require_gpu else 6, "num_predict": max_tokens}
     if not require_gpu:
         options["num_gpu"] = 0
     if seed is not None:
         options["seed"] = seed
     settings = {"model": model, "prompt": prompt, "format": schema, "stream": False,
                 "keep_alive": "2m", "options": options}
+    if images:
+        settings["images"] = images
     if "thinking" in api("show", {"model": model}).get("capabilities", []):
         settings["think"] = False
     response = api("generate", settings, timeout=480)

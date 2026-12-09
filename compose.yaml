@@ -22,6 +22,8 @@ services:
       - ./media.py:/studio/media.py:ro
       - ./animation.py:/studio/animation.py:ro
       - ./monarch.py:/studio/monarch.py:ro
+      - ./generated_art.py:/studio/generated_art.py:ro
+      - ./director.py:/studio/director.py:ro
       - ./templates:/studio/templates:ro
       - ./tests:/studio/tests:ro
     command: ["python", "-m", "unittest", "discover", "-s", "tests", "-v"]
