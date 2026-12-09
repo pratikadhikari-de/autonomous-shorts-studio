@@ -137,3 +137,26 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
         if headers.get(name):
             metrics[name] = headers[name]
     return value["result"], metrics
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Inspect strict gateway configuration; optional live free-route probes")
+    parser.add_argument("--probe", action="store_true", help="Make one small text request per writer and scene route")
+    parser.add_argument("--vision-jpeg", help="Explicitly send this JPEG to the free vision route")
+    args = parser.parse_args()
+    print(json.dumps(describe(), indent=2))
+    if args.probe:
+        schema = {"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],
+                  "additionalProperties":False}
+        for role in ("writer","scene"):
+            value, metrics = generate(ROUTES[role], "Return the word ready in answer.", schema, max_tokens=512)
+            print(json.dumps({"role":role,"answer":value,"metrics":metrics}, indent=2))
+    if args.vision_jpeg:
+        from pathlib import Path
+        encoded = base64.b64encode(Path(args.vision_jpeg).read_bytes()).decode()
+        schema = {"type":"object","properties":{"description":{"type":"string"}},
+                  "required":["description"],"additionalProperties":False}
+        value, metrics = generate(ROUTES["review"], "Briefly describe this image.", schema,
+                                  max_tokens=512, images=[encoded])
+        print(json.dumps({"role":"review","answer":value,"metrics":metrics}, indent=2))

@@ -40,3 +40,38 @@ class GatewayTests(unittest.TestCase):
             with self.assertRaises(g.GatewayUnavailable):
                 creative.request_json(g.ROUTES["writer"],"test",{"type":"object"})
             local.assert_not_called()
+
+    def test_api_director_preserves_route_provenance_without_ollama(self):
+        import tempfile
+        from pathlib import Path
+        from director import make_plan
+        from test_director import PLAN, ART
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "STUDIO_INFERENCE_BACKEND":"omniroute","STUDIO_LOCAL_VOICE":"kokoro",
+                "STUDIO_SCENE_CONTRACT":"svg"},clear=True), \
+                patch("director.gateway.check_policy",return_value=["nvidia/*"]), \
+                patch("director.api") as local, \
+                patch("director.request_json",side_effect=[(dict(PLAN),{"backend":"omniroute"}),
+                    (ART,{}),(ART,{}),(ART,{})]):
+            root=Path(tmp)
+            board=make_plan(g.ROUTES["writer"],"topic",15,root,scene_model=g.ROUTES["scene"])
+            data=json.loads(board.read_text())
+            self.assertEqual(data["direction"]["speech_engine"],"kokoro")
+            self.assertEqual(data["direction"]["voice_size"],"82M")
+            evidence=json.loads((root/"inference.json").read_text())
+            self.assertEqual(evidence["backend"],"omniroute")
+            self.assertNotIn("digests",evidence)
+            self.assertFalse(evidence["local_model_loaded"])
+            local.assert_not_called()
+
+    def test_vision_uses_jpeg_and_separate_role(self):
+        import base64
+        schema={"type":"object"}
+        jpeg=base64.b64encode(b"\xff\xd8fake").decode()
+        response={"choices":[{"finish_reason":"stop","message":{"content":'{"result":{}}'}}]}
+        with patch("omniroute_client.request",side_effect=[(GOOD,{}),(response,{})]) as req:
+            g.generate(g.ROUTES["review"],"inspect",schema,max_tokens=50,images=[jpeg])
+            self.assertEqual(req.call_args.args[2]["messages"][1]["content"][1]["image_url"]["url"],
+                             "data:image/jpeg;base64,"+jpeg)
+        with self.assertRaises(ValueError):
+            g.generate(g.ROUTES["writer"],"inspect",schema,max_tokens=50,images=[jpeg])

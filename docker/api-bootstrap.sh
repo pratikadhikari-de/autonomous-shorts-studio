@@ -14,6 +14,7 @@ if (( $(df -Pk "$docker_root" | awk 'END {print $4}') < 15 * 1048576 )); then
   echo "Need at least 15 GiB free Docker storage to start the CPU image builds" >&2; exit 1
 fi
 "${compose[@]}" pull omniroute redis
+"${compose[@]}" run --rm -T --no-deps --entrypoint /bin/sh omniroute -ec 'test "${#JWT_SECRET}" -ge 32 && test "${#API_KEY_SECRET}" -eq 64 && test "${#STORAGE_ENCRYPTION_KEY}" -eq 64' || { echo "Set strong JWT_SECRET, API_KEY_SECRET and STORAGE_ENCRYPTION_KEY in .env before startup (see docs)" >&2; exit 1; }
 "${compose[@]}" build tools renderer kokoro
 "${compose[@]}" run --rm -T tools
 "${compose[@]}" run --rm -T tools python -m mkdocs build --strict -d /studio/output/site
