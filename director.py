@@ -59,9 +59,12 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
     directory.mkdir(parents=True, exist_ok=True)
     scene_model = scene_model or model
     size = voice_size()
+    visual_contract = os.environ.get("STUDIO_SCENE_CONTRACT", "svg")
+    if visual_contract not in ("svg", "typed"):
+        raise ValueError("Unknown scene contract")
     configuration = {"model": model, "scene_model": scene_model, "topic": topic,
                      "duration": duration, "feedback": feedback, "voice_size": size,
-                     "contract": 2}
+                     "contract": 3, "visual_contract": visual_contract}
     request = directory / "request.json"
     if request.exists() and json.loads(request.read_text()) != configuration:
         raise ValueError("Checkpoint configuration differs; use a new directory")
@@ -72,13 +75,13 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
     evidence["unloaded"] = False
     active = None
 
-    def call(tag, prompt, schema, key, max_tokens):
+    def call(tag, prompt, schema, key, max_tokens, context=4096):
         nonlocal active
         if active and active != tag:
             unload(active)
             active = None
         active = tag
-        value, metrics = request_json(tag, prompt, schema, max_tokens=max_tokens)
+        value, metrics = request_json(tag, prompt, schema, context=context, max_tokens=max_tokens)
         evidence["calls"][key] = metrics
         write_json(evidence_path, evidence)
         return value
@@ -138,8 +141,14 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
                         "Use one to five motions targeting actual IDs, with property x, y, rotate, scale or opacity."
                     )
                     try:
-                        visual = call(scene_model, prompt, ART, f"scene_{index}_{time.time_ns()}", 2800)
-                        write_json(directory / f"scene-{index+1:02d}-attempt-{time.time_ns()}.json", visual)
+                        if visual_contract == "typed":
+                            from scene_contract import TYPED, GUIDANCE, compile_scene
+                            prompt = prompt.split("Return static SVG",1)[0] + GUIDANCE
+                            raw = call(scene_model, prompt, TYPED, f"scene_{index}_{time.time_ns()}", 3200, 8192)
+                        else:
+                            raw = call(scene_model, prompt, ART, f"scene_{index}_{time.time_ns()}", 3200, 8192)
+                        write_json(directory / f"scene-{index+1:02d}-attempt-{time.time_ns()}.json", raw)
+                        visual = compile_scene(raw) if visual_contract == "typed" else raw
                         validate_visual(visual)
                         write_json(checkpoint, visual)
                         break
@@ -220,7 +229,7 @@ def main():
     if args.stage == "plan":
         directory = args.directory or Path("output/creative") / f"local-director-{time.time_ns()}"
         feedback = json.loads(args.feedback.read_text()) if args.feedback else None
-        scene_model = choose_model(args.scene_model, role="scene")
+        scene_model = choose_model(args.scene_model, context=8192, role="scene")
         print(make_plan(model, args.topic, args.duration, directory, feedback, scene_model), flush=True)
     else:
         if not args.directory:
