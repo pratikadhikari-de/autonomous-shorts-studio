@@ -1,11 +1,21 @@
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 from benchmark_scenes import generate, summarize
+from creative import api
 
 class BenchmarkSummaryTests(unittest.TestCase):
+    def test_interrupted_stream_preserves_received_chunks(self):
+        response = io.BytesIO(b'{"response":"partial","done":false}\n')
+        chunks = []
+        with patch("creative.urllib.request.urlopen", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "stream closed before completion"):
+                api("generate", {"stream": True}, record_chunk=chunks.append)
+        self.assertEqual(chunks, [{"response": "partial", "done": False}])
+
     def test_completed_trials_are_preserved_on_resume(self):
         def ollama(endpoint, payload=None):
             return {"tags": {"models": [{"name": "test", "digest": "digest"}]},

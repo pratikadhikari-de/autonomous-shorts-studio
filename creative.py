@@ -50,7 +50,7 @@ def story_schema(target_seconds, style):
                                       line={**TEXT, "maxLength": 100}), minimum, maximum))
 
 
-def api(endpoint, payload=None, timeout=20):
+def api(endpoint, payload=None, timeout=20, *, record_chunk=None):
     base = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
     if "://" not in base:
         base = "http://" + base
@@ -61,7 +61,21 @@ def api(endpoint, payload=None, timeout=20):
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.load(response)
+            if record_chunk is None:
+                return json.load(response)
+            parts = []
+            started = time.monotonic()
+            for line in response:
+                chunk = json.loads(line)
+                record_chunk(chunk)
+                if "error" in chunk:
+                    raise RuntimeError(f"Ollama {endpoint} failed: {chunk['error']}")
+                parts.append(chunk.get("response", ""))
+                if chunk.get("done"):
+                    return {**chunk, "response": "".join(parts)}
+                if time.monotonic() - started > timeout:
+                    raise TimeoutError(f"Ollama {endpoint} stream exceeded {timeout} seconds")
+            raise RuntimeError(f"Ollama {endpoint} stream closed before completion")
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"Ollama {endpoint} returned {error.code}: {error.read().decode()}") from error
 
@@ -78,20 +92,25 @@ def choose_model(preferred=None, context=4096, role="writer"):
 
 
 def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000, images=None,
-                 *, record_response=None):
+                 *, record_response=None, record_chunk=None, sampling=None, timeout=480):
     require_gpu = os.environ.get("STUDIO_REQUIRE_GPU") == "1"
     options = {"num_ctx": context, "num_thread": 8 if require_gpu else 6, "num_predict": max_tokens}
     if not require_gpu:
         options["num_gpu"] = 0
     if seed is not None:
         options["seed"] = seed
-    settings = {"model": model, "prompt": prompt, "format": schema, "stream": False,
+    if sampling:
+        options.update(sampling)
+    settings = {"model": model, "prompt": prompt, "format": schema, "stream": record_chunk is not None,
                 "keep_alive": "2m", "options": options}
     if images:
         settings["images"] = images
     if "thinking" in api("show", {"model": model}).get("capabilities", []):
         settings["think"] = False
-    response = api("generate", settings, timeout=480)
+    if record_chunk is None:
+        response = api("generate", settings, timeout=timeout)
+    else:
+        response = api("generate", settings, timeout=timeout, record_chunk=record_chunk)
     if record_response:
         record_response(response)
     result = json.loads(response["response"])

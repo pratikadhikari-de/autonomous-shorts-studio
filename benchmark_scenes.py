@@ -41,6 +41,8 @@ TOKENS = 3200
 RETRIES = 3
 FPS = 12
 SECONDS = 3
+SAMPLING = {"temperature": .6, "top_k": 20, "top_p": .95, "repeat_penalty": 1.0}
+TIMEOUT = 900
 
 
 def gpu_used_mib():
@@ -58,8 +60,11 @@ def sample_call(model, prompt, schema, seed, response_path, measurements):
     vram = allocated = rss = 0
     gpu_peak = gpu_used_mib()
     measurements["device_vram_before_mib"] = gpu_peak or None
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    with (response_path.with_suffix(".ndjson").open("w", buffering=1) as stream,
+          ThreadPoolExecutor(max_workers=1) as pool):
         future = pool.submit(request_json, model, prompt, schema, CONTEXT, seed, TOKENS,
+                             sampling=SAMPLING, timeout=TIMEOUT,
+                             record_chunk=lambda chunk: print(json.dumps(chunk), file=stream),
                              record_response=lambda response: write_json(response_path, response))
         while not future.done():
             try:
@@ -95,7 +100,8 @@ def generate(root, models, briefs=BRIEFS):
     tags = {row["name"]:row for row in api("tags")["models"]}
     settings = {"models":models,"digests":{tag:tags.get(tag,{}).get("digest") for tag in models},
                 "briefs":briefs,"context":CONTEXT,"tokens":TOKENS,"attempts":RETRIES,
-                "ollama_version":api("version")["version"], "fps":FPS, "seconds":SECONDS}
+                "ollama_version":api("version")["version"], "fps":FPS, "seconds":SECONDS,
+                "sampling":SAMPLING, "timeout_seconds":TIMEOUT}
     config = root/"experiment.json"
     if config.exists() and json.loads(config.read_text()) != json.loads(json.dumps(settings)):
         raise ValueError("Benchmark configuration changed; use a new directory")
