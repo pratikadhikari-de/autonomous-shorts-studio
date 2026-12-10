@@ -119,6 +119,35 @@ The gateway dashboard is loopback-only at http://localhost:20128. Redis is inter
 MkDocs is available via docker compose up -d docs at http://localhost:8000. Rebuild tools after code or documentation changes. The local gateway and offline media fixture have passed their operational checks. Production acceptance still requires authorized free text and vision calls and a complete API-directed video. See the [verification matrix](verification.md).
 
 
+## Headless provider commands
+
+The operator runs in a short-lived Docker container that shares the gateway's network namespace. The operator reads official provider metadata and the pinned gateway's management and candidate APIs. Only the operator mounts the local credential directory. The regular writer, renderer and speech jobs do not mount it.
+
+```bash
+docker compose up -d --wait omniroute
+STUDIO_BUILD_NETWORK=host docker compose build tools
+bash docker/providers.sh add openrouter
+bash docker/providers.sh check
+bash docker/providers.sh discover nvidia
+bash docker/providers.sh free
+bash docker/providers.sh quota openrouter
+bash docker/providers.sh routing
+```
+
+`add` prompts with typing hidden. For an existing private input stream, use `bash docker/providers.sh add openrouter --stdin < /path/to/private-key-file`. You can also create a file named after the provider in `.provider-credentials/` with mode 0600. The directory must be owned by you and have mode 0700. Use the provider IDs `nvidia`, `groq`, `openrouter`, `zai`, `gemini`, `vercel` and `cloudflare-ai`. An explicit `--replace` changes the staged file. Existing OmniRoute credentials remain encrypted in its volume. The staged files and timestamped inventory under `output/providers/` are ignored by Git and excluded from Docker builds. The inventory excludes credential and error bodies.
+
+`check` refreshes all saved or staged providers and can be called periodically by a local timer. `discover PROVIDER` refreshes one, even without a key. An anonymous catalog response proves service reachability and catalog visibility. Authentication requires a protected endpoint such as OpenRouter's current-key API, or a credential-dependent metadata response. Vercel and Z.ai currently have transport-only checks. Cloudflare verifies a user API token but does not infer a Workers plan or account quota from token validity. Key spend limits, provider defaults, HTTP 429 and remaining quota are separate observations. [OpenRouter key API](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key) · [OpenRouter free variant limits](https://openrouter.ai/collections/free-models/)
+
+With an OpenRouter inference key staged, run one internal evaluation using an exact ID marked `FREE_BUT_GATEWAY_UNSUPPORTED` in the current inventory:
+
+```bash
+bash docker/providers.sh test openrouter 'publisher/model:free'
+```
+
+The evaluation refreshes the public catalog, verifies the key on the protected endpoint, requires the exact `:free` ID with zero prices, and sends one bounded request with a zero price ceiling and provider fallback disabled. It checks the actual response and cost metadata. Missing price, missing authentication and paid models block the request. HTTP 429 is recorded as rate-limited unless a specific quota window is verified. Public free variants publish 20 requests/minute and 50 requests/day by default, with a higher daily cap for eligible funded accounts. Those figures do not represent remaining requests in the current account. The `free` listing expires catalog and inference evidence after 24 hours. [OpenRouter price ceiling](https://openrouter.ai/blog/tutorials/how-to-get-the-lowest-cost-llm-inference-on-openrouter/)
+
+`routing` reports the live writer, scene and vision candidate pools using the studio inference credential. The headless operator stages keys independently. It preserves existing gateway connections and leaves registration and production disabled when strict routing, account billing, or intended-use rights are unverified. In this release `POST /api/providers` automatically tests new connections, and `POST /api/providers/validate` and the saved connection test can send a completion. This workflow does not call those mutating endpoints. Pinned OmniRoute's import API can skip validation, but importing an active key alone does not establish a safe production route.
+
 ## Troubleshoot provider check failures
 
 **9 December 2026:** OmniRoute 3.8.55 is still the latest stable upstream release ([release](https://github.com/cheaper-inference/OmniRoute/releases/tag/v3.8.55)). The workstation reported version 3.8.55, successful dashboard auth, Redis and DNS, but HTTPS timed out from the bridge; a disposable host-network container reached a public Groq page. The daemon was started with `--iptables=false` and masquerading was disabled. The recorded evidence points to broken bridge egress, not an established invalid-key or release-version defect. [Docker's firewall documentation](https://docs.docker.com/engine/network/packet-filtering-firewalls/#prevent-docker-from-manipulating-firewall-rules) explains why disabled rules without replacements break masquerading. Do not downgrade, change keys repeatedly, weaken TLS, use proxies to bypass provider restrictions, or switch production to host networking.

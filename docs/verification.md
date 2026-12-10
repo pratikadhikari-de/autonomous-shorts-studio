@@ -175,3 +175,19 @@ The owner approved restarting shared Docker. The effective unit and drop-in were
 All seven post-repair responses arrived in 69–245 ms. These credential-free responses verify HTTPS transport. The local management inventory returned HTTP 200 with zero saved connections, which blocks credential validation. The studio client confirmed strict free routing and `blocked-no-approved-models`. No provider key was sent and no inference request was made.
 
 The timeout regression checks Node's numeric DOMException cause code. Docker execution passed 6 probe tests, 37 studio tests and Compose validation. The local logs and private configuration backup are under `output/provider-egress-repair-20261210/`.
+
+## Headless provider verification on 10 December 2026
+
+The local management API returned one active NVIDIA API-key connection. Its cached discovery returned only Nemotron Super VL. A fresh management discovery returned HTTP 200 with source `api` and 33 models. The anonymous official model endpoint returned the same count and the same two target IDs. Discovery did not establish the key's inference permission, trial balance, or reset window. The connection has the gateway proxy option enabled. The headless operator avoids refreshing it through that configuration and obtains the official public catalog directly.
+
+| Exact model ID | Official discovery | Classification | Strict routing |
+| --- | --- | --- | --- |
+| `z-ai/glm-5.3` | Absent from both listings and deprecated by NVIDIA | UNKNOWN | No NVIDIA free-catalog entry |
+| `z-ai/glm-5.3-flash` | Present in public and fresh gateway listings | FREE_TRIAL_ONLY | No NVIDIA free-catalog entry |
+| `nvidia/nemotron-3.5-super-vl-120b-a12b` | Present in cached, public and fresh gateway listings | FREE_TRIAL_ONLY | Free catalog entry lacks a hard-stop guarantee |
+
+NVIDIA permits prototype use for internal evaluation under the trial terms. Production use requires separate authorization. Saved connection status is not proof of output. The pinned validator posts a one-token completion and can mark non-auth responses such as 429 valid. No NVIDIA completion was sent during the headless check because the account's zero-charge entitlement could not be verified. [GLM-5.3 deprecation](https://build.nvidia.com/z-ai/glm-5-3/build) · [GLM-5.3-Flash prototype](https://build.nvidia.com/z-ai/glm-5-3-flash/build) · [Nemotron Super VL prototype](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b/build) · [NVIDIA trial terms](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf)
+
+The scoped candidate endpoints returned HTTP 200 with zero candidates for reasoning, coding and vision. The provider allowlist remained closed. A Docker invocation verified that the NVIDIA test blocked before dispatch. Model discovery, transport, account evidence, and inference are reported separately in `output/providers/`. See the [headless commands](omniroute.md#headless-provider-commands).
+
+Public OpenRouter discovery returned HTTP 200 with 448 model IDs. Ten exact `:free` variants met the all-zero catalog-price check. Examples include `meta/muse-ember-1.1:free` and `nvidia/nemotron-3.5-super-vl:free`, each advertising image input and structured outputs. These are candidates for evaluation. Account access, actual role quality and strict gateway routing require separate evidence. Docker passed 45 Python regression tests, Compose validation and the strict MkDocs build.
