@@ -211,3 +211,22 @@ The owner requested one local .env for all providers and no dashboard onboarding
 The local `init-env` run preserved existing assignments and set mode 0600. The file opened in the local editor. At this checkpoint, no provider key fields had been saved. Credential validation, Groq organization and quota confirmation, native routing, and the autonomous video require account evidence.
 
 The pinned Groq import path creates proxy-enabled connections by default. The operator disables the proxy on its own imported connection through a settings-only PATCH and reads it back before opening the allowlist. It leaves the allowlist closed if the update fails. Docker ran 58 offline tests and built MkDocs in strict mode with no credential mounts.
+
+## Live provider key and model report on 10 December 2026
+
+Six keys were staged through `sync-env`. Cloudflare and direct xAI Grok had no supplied key. Docker contacted only the keys' assigned official endpoints.
+
+| Provider | Credential evidence | Model and pricing evidence |
+| --- | --- | --- |
+| OpenRouter | HTTP 200 on protected current-key metadata | 448 public catalog IDs, including 10 exact all-zero `:free` variants. Nemotron Super VL passed an internal test. Muse Ember returned 429 twice. |
+| Google Gemini | Anonymous 403, authenticated 200 | 50 IDs on the first catalog page. The visible Gemini 3.8 Flash has published Free-tier pricing. Project billing tier and quota were not independently verified. |
+| Z.ai | Anonymous 401, authenticated 200 | 13 IDs. Published free GLM-4.5-Flash, GLM-4.7-Flash and GLM-4.6V-Flash were absent. The visible GLM-5.3-Flash is priced on Z.ai. |
+| NVIDIA NIM | Models endpoint returned 200 with and without the key | 33 public IDs. GLM-5.3-Flash and Nemotron Super VL are free prototype offerings for internal evaluation. The key's inference authorization was inconclusive. |
+| GroqCloud | Official API returned 401 with the staged key | No authenticated model list. Published Free-plan examples include GPT-OSS 120B, GPT-OSS 20B and Qwen3.8 27B. This key did not establish access to them. |
+| Vercel AI Gateway | Public catalog returned 200. Protected credit endpoint returned 401 with the staged key | 535 public IDs. Team credit eligibility and access could not be verified. |
+
+The ten exact OpenRouter free variants were `google/gemma-4-26b-a4b-it:free`, `google/gemma-4-31b-it:free`, `liquid/lfm-3-1.7b:free`, `meta/muse-ember-1.1:free`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3.5-super-vl:free`, `recursive/flint-v1.1:free`, and `scaledown/toolcall:free`. The current-key endpoint reports a USD key limit, which is separate from remaining free requests. All nine Grok IDs in OpenRouter's catalog had positive token prices.
+
+`nvidia/nemotron-3.5-super-vl:free` returned `STUDIO_OK` through OpenRouter at 23 prompt tokens, 4 output tokens and $0 reported cost. A separate generation-ledger lookup returned HTTP 200 and confirmed the zero charge and both native token counts. Use stays limited to internal evaluation under the endpoint's trial terms. [OpenRouter free models](https://openrouter.ai/collections/free-models/) · [Nemotron endpoint terms](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free)
+
+Strict OmniRoute returned zero candidates for writing, scenes and vision. The production candidate did not pass inference, so this run did not generate a video. No paid inference or local language model ran. The sanitized evidence is under `output/providers/`. Docker passed 60 regression tests and Compose validation.
