@@ -111,8 +111,25 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
             max_tokens = min(max_tokens, gateway.hub_output_cap())
         elif gateway.backend() != "ollama":
             max_tokens = 6000 if tag == gateway.ROUTES["scene"] else max(3000, max_tokens)
-        value, metrics = request_json(tag, prompt, schema, context=context, max_tokens=max_tokens)
-        evidence["calls"][key] = metrics
+        pilot = gateway.backend() == "hub-pilot"
+        if pilot:
+            if key in evidence["calls"]:
+                key = f"{key}_{time.time_ns()}"
+            evidence["calls"][key] = {"status": "started", "requested_route": tag,
+                                      "max_output": max_tokens}
+            write_json(evidence_path, evidence)
+        try:
+            value, metrics = request_json(tag, prompt, schema, context=context, max_tokens=max_tokens)
+        except gateway.GatewayUnavailable as exc:
+            if pilot:
+                evidence["calls"][key].update(getattr(exc, "metrics", {}), status="blocked",
+                                              error=str(exc))
+                write_json(evidence_path, evidence)
+            raise
+        if pilot:
+            evidence["calls"][key].update(metrics, status="schema_valid")
+        else:
+            evidence["calls"][key] = metrics
         write_json(evidence_path, evidence)
         return value
 
@@ -178,6 +195,8 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
                     write_json(accepted, plan)
                     break
                 except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                    if gateway.backend() == "hub-pilot":
+                        raise
                     retry_reason = f"Last plan rejected: {exc}. Correct it."
             else:
                 raise RuntimeError(retry_reason)
@@ -218,6 +237,8 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
                         write_json(checkpoint, visual)
                         break
                     except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                        if gateway.backend() == "hub-pilot":
+                            raise
                         error = f"Previous output rejected: {exc}. Return a complete corrected visualization."
                 else:
                     raise RuntimeError(f"Scene {index+1} did not compile. {error}")
@@ -282,6 +303,12 @@ def review(model, topic, episode):
             raise ValueError("Malformed reviewer verdict")
         write_json(episode / "director-review.json", {**verdict, "model": model, "metrics": metrics})
         return verdict
+    except gateway.GatewayUnavailable as exc:
+        if gateway.backend() == "hub-pilot":
+            write_json(episode / "director-review.json", {"ready": False, "status": "blocked",
+                       "reason": str(exc), "changes": [], "model": model,
+                       "metrics": getattr(exc, "metrics", {})})
+        raise
     finally:
         unload(model)
 

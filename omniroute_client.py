@@ -19,6 +19,14 @@ class GatewayUnavailable(RuntimeError):
     """Stop the job and preserve its checkpoints; do not retry quota failures blindly."""
 
 
+class GatewayCompletionRejected(GatewayUnavailable):
+    """A received completion failed validation; retain its usage without retrying."""
+
+    def __init__(self, reason, metrics):
+        super().__init__(reason)
+        self.metrics = metrics
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -212,24 +220,31 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
     else:
         key_name = "STUDIO_HUB_PROJECT_KEY" if pilot else "STUDIO_OMNIROUTE_API_KEY"
         response, headers = request("/v1/chat/completions", key_name, payload, timeout)
-        usage = response.get("usage")
-    try:
-        choice = response["choices"][0]
-        if choice.get("finish_reason") not in ("stop", None):
-            raise ValueError("Incomplete gateway completion")
-        value = json.loads(choice["message"]["content"])
-        if list(Draft202012Validator(envelope).iter_errors(value)):
-            raise ValueError("Gateway response failed the requested JSON schema")
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError):
-        raise ValueError("Malformed structured gateway completion") from None
+        usage = response.get("usage") if isinstance(response, dict) else None
+    metadata = response if isinstance(response, dict) else {}
     metrics = {"backend": backend() if backend() in ("openrouter-free", "hub-pilot") else "omniroute", "requested_route": model,
-               "reported_model": response.get("model"), "request_id": response.get("id"),
+               "reported_model": metadata.get("model"), "request_id": metadata.get("id"),
                "usage": usage if isinstance(usage, dict) else {}, "wall_seconds": time.monotonic()-start,
-               "approved_patterns": allow,
-               "finish_reason": choice.get("finish_reason"), "local_model_loaded": False}
+               "approved_patterns": allow, "finish_reason": None, "local_model_loaded": False}
     for name in ("x-omniroute-provider", "x-omniroute-model", "x-actual-model", "x-provider"):
         if headers.get(name):
             metrics[name] = headers[name]
+
+    def reject(reason):
+        if pilot:
+            raise GatewayCompletionRejected(reason, metrics)
+        raise ValueError(reason)
+
+    try:
+        choice = response["choices"][0]
+        metrics["finish_reason"] = choice.get("finish_reason")
+        if metrics["finish_reason"] not in (("stop",) if pilot else ("stop", None)):
+            reject("Incomplete gateway completion")
+        value = json.loads(choice["message"]["content"])
+        if list(Draft202012Validator(envelope).iter_errors(value)):
+            reject("Gateway response failed the requested JSON schema")
+    except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError):
+        reject("Malformed structured gateway completion")
     return value["result"], metrics
 
 

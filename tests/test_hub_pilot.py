@@ -58,6 +58,64 @@ class HubPilotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             g.request("/api/settings","STUDIO_OMNIROUTE_POLICY_KEY")
 
+    def test_rejected_completions_keep_usage_and_never_retry(self):
+        for finish, content in (("length", '{"result":'), ("stop", '{"result":42}'),
+                                ("stop", 'not JSON'), (None, '{"result":"READY"}')):
+            response = {"id":"fixture", "model":g.route("writer"),
+                        "usage":{"prompt_tokens":12,"completion_tokens":32,"total_tokens":44},
+                        "choices":[{"finish_reason":finish,"message":{"content":content}}]}
+            with self.subTest(finish=finish, content=content), patch(
+                    "omniroute_client.request", return_value=(response, {})) as request:
+                with self.assertRaises(g.GatewayCompletionRejected) as caught:
+                    g.generate(g.route("writer"), "fixture", {"type":"string"}, max_tokens=32)
+                request.assert_called_once()
+                self.assertEqual(caught.exception.metrics["usage"]["total_tokens"], 44)
+                self.assertEqual(caught.exception.metrics["finish_reason"], finish)
+
+    def test_director_retains_blocked_call_and_stops(self):
+        from director import make_plan
+        error = g.GatewayCompletionRejected("Incomplete gateway completion",
+                                            {"usage":{"total_tokens":44}})
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "director.request_json", side_effect=error) as request:
+            p = Path(tmp)
+            with self.assertRaises(g.GatewayCompletionRejected):
+                make_plan(g.route("writer"), "topic", 15, p, comedy=True)
+            request.assert_called_once()
+            receipt = json.loads((p/"inference.json").read_text())["calls"]["concepts"]
+            self.assertEqual(receipt["status"], "blocked")
+            self.assertEqual(receipt["usage"]["total_tokens"], 44)
+            self.assertFalse((p/"selected.json").exists())
+
+    def test_director_stops_after_invalid_semantic_plan(self):
+        from director import make_plan
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "director.request_json", return_value=({"scenes":[]}, {})) as request:
+            p = Path(tmp)
+            with self.assertRaises(ValueError):
+                make_plan(g.route("writer"), "topic", 15, p)
+            request.assert_called_once()
+            self.assertEqual(len(list(p.glob("plan-attempt-*.json"))), 1)
+            self.assertFalse((p/"selected.json").exists())
+
+    def test_review_retains_rejected_completion(self):
+        from director import review
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p/"verification.json").write_text(json.dumps({"media":{"decoded":True},
+                **{gate:{"status":"PASS"} for gate in ("asr","readability","sync")}}))
+            (p/"story.json").write_text('{"scenes":[]}')
+            (p/"review-board.jpg").write_bytes(b"fixture")
+            with patch("director.request_json", side_effect=g.GatewayCompletionRejected(
+                    "Incomplete gateway completion", {"usage":{"total_tokens":44}})) as request:
+                with self.assertRaises(g.GatewayCompletionRejected):
+                    review(g.route("review"), "topic", p)
+                request.assert_called_once()
+            receipt = json.loads((p/"director-review.json").read_text())
+            self.assertFalse(receipt["ready"])
+            self.assertEqual(receipt["status"], "blocked")
+            self.assertEqual(receipt["metrics"]["usage"]["total_tokens"], 44)
+
     def test_no_retry_or_fallback(self):
         with patch("omniroute_client.request", side_effect=g.GatewayUnavailable("429")) as request:
             with self.assertRaises(g.GatewayUnavailable):
