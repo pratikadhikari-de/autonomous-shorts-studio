@@ -10,6 +10,7 @@ nav:
   - Overview: index.md
   - Getting started: setup.md
   - API-first production: omniroute.md
+  - Inference Hub pilot: inference-hub-pilot.md
   - Free provider research: provider-research.md
   - Offline GPU production: docker-gpu.md
   - Architecture: architecture.md

@@ -8,7 +8,8 @@ duration="${2:-20}"
 workspace="${STUDIO_DIRECTOR_DIRECTORY:-output/creative/api-$(date +%Y%m%d-%H%M%S)-$$}"
 compose=(docker compose -f compose.gpu.yaml)
 writer_env=()
-case "${STUDIO_INFERENCE_BACKEND:-omniroute}" in
+backend="${STUDIO_INFERENCE_BACKEND:-omniroute}"
+case "$backend" in
   omniroute)
     writer=api-writer
     "${compose[@]}" up -d --wait omniroute
@@ -24,26 +25,40 @@ case "${STUDIO_INFERENCE_BACKEND:-omniroute}" in
     mkdir -p "$workspace"
     writer_env=(-e "STUDIO_OPENROUTER_AUDIT=$workspace/openrouter-usage.jsonl")
     ;;
+  hub-pilot)
+    writer=hub-pilot
+    bash docker/hub-writer.sh prepare
+    bash docker/hub-writer.sh python -m omniroute_client
+    ;;
   *) echo 'Unknown API inference backend' >&2; exit 2 ;;
 esac
-# Read Compose environment inside the trusted writer without sourcing .env on the host.
-speech_engine=$("${compose[@]}" run --rm -T --no-deps "$writer" python -c 'import os; print(os.environ["STUDIO_LOCAL_VOICE"])')
+run_writer() {
+  if [[ "$backend" == hub-pilot ]]; then
+    bash docker/hub-writer.sh "$@"
+  else
+    "${compose[@]}" run --rm -T --no-deps "${writer_env[@]}" "$writer" "$@"
+  fi
+}
+# Read the selected writer environment without sourcing secrets on the host.
+speech_engine=$(run_writer python -c 'import os; print(os.environ["STUDIO_LOCAL_VOICE"])')
 case "$speech_engine" in
   kokoro) speech_service=kokoro ;;
   qwen3) speech_service=speech ;;
   *) echo "Unsupported local speech engine" >&2; exit 2 ;;
 esac
 feedback=()
-for attempt in 1 2; do
+attempts=(1 2)
+if [[ "$backend" == hub-pilot ]]; then attempts=(1); fi
+for attempt in "${attempts[@]}"; do
   directory="$workspace"
   if [[ "$attempt" != 1 ]]; then directory="$workspace/revision-$attempt"; fi
   board="$directory/selected.json"
-  "${compose[@]}" run --rm -T --no-deps "${writer_env[@]}" "$writer" python -u director.py plan \
+  run_writer python -u director.py plan \
     --topic "$topic" --duration "$duration" --directory "$directory" --comedy "${feedback[@]}"
   "${compose[@]}" run --rm -T "$speech_service" python -u studio.py resume "$board" --duration "$duration" --stage speech
   episode=$("${compose[@]}" run --rm -T renderer-cpu python -u studio.py resume "$board" --duration "$duration" --workers 1)
   episode="${episode##*$'\n'}"
-  if "${compose[@]}" run --rm -T --no-deps "${writer_env[@]}" "$writer" python -u director.py review \
+  if run_writer python -u director.py review \
       --topic "$topic" --duration "$duration" --directory "$episode"; then
     printf 'API reviewer approved: %s/short.mp4\n' "$episode"
     exit 0
@@ -53,5 +68,5 @@ for attempt in 1 2; do
     feedback=(--feedback "$episode/director-review.json")
   fi
 done
-echo "Both attempts rejected; evidence retained" >&2
+echo "Review rejected; evidence retained" >&2
 exit 4

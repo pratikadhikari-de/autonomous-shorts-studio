@@ -1,0 +1,27 @@
+# Inference Hub pilot integration
+
+This optional profile reuses the existing Studio director, typed scene compiler, Kokoro speech worker, renderer and verification/review stages. It does not start another OmniRoute instance. It requires the already deployed and explicitly authorized Inference Hub pilot, a dedicated Studio project key bound to all selected models, and reviewed per-call output limits. No paid fallback, auto model, provider key or management key is used.
+
+The lightweight tools image is transferred from the original daemon to the verified independent Hub SSD daemon if it is missing there. The image ID must match. No build, download or deletion is performed. The writer joins only the pilot's internal Compose network and reads a single private project-key file. Tracked root Python source is mounted read-only so the changed client/director run without rebuilding. Existing speech and renderer containers continue on the original daemon. Do not mount the entire repository or provider credential directory in the writer.
+
+## First full workflow
+
+In the Studio checkout on develop/inference-hub-pilot, set these values to match your actual locally reviewed authorization. The model values below are examples; only use them if each binding is approved. The output cap must be at most the smallest reviewed bound across the roles. Store the gateway project key (not a provider key) in an ignored file owned by you, mode 0600. Do not enter the key into shell command history.
+
+```bash
+export STUDIO_HUB_REPO=/media/pratik/ssd_linux/inference_hub
+export STUDIO_HUB_KEY_FILE="$PWD/.provider-credentials/inference-hub-project-key"
+export STUDIO_INFERENCE_BACKEND=hub-pilot
+export STUDIO_WRITER_MODEL=groq/openai/gpt-oss-120b
+export STUDIO_SCENE_MODEL=groq/openai/gpt-oss-120b
+export STUDIO_REVIEW_MODEL=groq/qwen/qwen3.8-27b
+export STUDIO_HUB_MAX_OUTPUT=2048
+bash docker/hub-writer.sh prepare
+bash docker/hub-writer.sh python -m omniroute_client
+# The next command consumes authorized live inference. Run only after review.
+bash docker/api-produce.sh 'A funny robot loses its instruction manual' 15
+```
+
+The first two commands use local image transfer and model discovery only. The production command executes one complete director/render/review attempt, retaining checkpoints and technical verification. The existing director may make several bounded calls; the native pilot does not guarantee whole-task capacity. Review the intended workload and current allowance before running. Do not run another producer concurrently on the same account. If quota, binding expiry, truncation or a schema error blocks the workflow, preserve evidence and stop. A rejected review is not a successful video. No upload or publication is performed.
+
+The new profile respects the pilot's 2 MiB request and 2048-or-lower completion bound, and records the backend and bound in checkpoints. It uses the existing JSON schema validation. Existing Studio routes remain unchanged. The separate branch has credential-free mocked client tests; actual cross-daemon image transfer, full rendering and live review require workstation verification. Use a fresh output directory rather than forcing a checkpoint with different configuration.
