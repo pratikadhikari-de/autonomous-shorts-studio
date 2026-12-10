@@ -191,3 +191,15 @@ NVIDIA permits prototype use for internal evaluation under the trial terms. Prod
 The scoped candidate endpoints returned HTTP 200 with zero candidates for reasoning, coding and vision. The provider allowlist remained closed. A Docker invocation verified that the NVIDIA test blocked before dispatch. Model discovery, transport, account evidence, and inference are reported separately in `output/providers/`. See the [headless commands](omniroute.md#headless-provider-commands).
 
 Public OpenRouter discovery returned HTTP 200 with 448 model IDs. Ten exact `:free` variants met the all-zero catalog-price check. Examples include `meta/muse-ember-1.1:free` and `nvidia/nemotron-3.5-super-vl:free`, each advertising image input and structured outputs. These are candidates for evaluation. Account access, actual role quality and strict gateway routing require separate evidence. Docker passed 45 Python regression tests, Compose validation and the strict MkDocs build.
+
+## OpenRouter free production integration
+
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Supported OmniRoute strict configuration | BLOCKED | The pinned Nemotron OpenRouter entry lacks a hard-stop guarantee. Muse Ember is absent from the pinned free catalog. The supported allowlist cannot alter those checks. |
+| Exact OpenRouter production backend | PASS for offline safeguards | Docker passed 49 tests. Regressions covered zero-cost token accounting, credential-bound receipt expiry, stale catalog, missing vision capability and quota failure. The production wrapper stopped before dispatch when the staged credential and receipt were missing. |
+| Live model inference and provider-reported cost | BLOCKED | The configured OpenRouter credential file was absent during verification. |
+| Autonomous cloud-directed video | BLOCKED | Requires a successful standalone free inference receipt, then an original episode that passes the existing media and visual gates. |
+| Groq credential metadata | BLOCKED | Awaiting a staged Groq key. |
+
+Run the end-to-end acceptance using the [OpenRouter free production profile](omniroute.md#openrouter-free-production-profile). The table records the initial implementation run.

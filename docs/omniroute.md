@@ -148,6 +148,23 @@ The evaluation refreshes the public catalog, verifies the key on the protected e
 
 `routing` reports the live writer, scene and vision candidate pools using the studio inference credential. The headless operator stages keys independently. It preserves existing gateway connections and leaves registration and production disabled when strict routing, account billing, or intended-use rights are unverified. In this release `POST /api/providers` automatically tests new connections, and `POST /api/providers/validate` and the saved connection test can send a completion. This workflow does not call those mutating endpoints. Pinned OmniRoute's import API can skip validation, but importing an active key alone does not establish a safe production route.
 
+## OpenRouter free production profile
+
+The studio has an opt-in `openrouter-free` backend for models that meet OpenRouter's exact zero-price contract but cannot pass OmniRoute 3.8.55 strict routing. The pinned guard requires curated hard-stop metadata, a quota adapter and a fresh account observation for credentialed recurring free access. A model allowlist or manual price override cannot satisfy those checks. OmniRoute remains the default with its existing strict policy. Neither backend falls back to the other.
+
+The OpenRouter profile binds only the staged OpenRouter key and its private signed test receipt into the writer. It runs with no OmniRoute keys and selects the exact model verified by the receipt. Before sending a request it checks key status, receipt age, current catalog pricing and modality. It uses OpenRouter's zero price ceiling and disables provider fallback. An HTTP error, different model, missing request ID, inconsistent token accounting or missing explicit zero cost stops the job. Quota errors preserve completed checkpoints. Speech and rendering stay local and offline.
+
+Muse Ember 1.1 is the initial enabled candidate for synthetic studio content because Meta designates it a Standard Model and the OpenRouter catalog advertises text, image and structured-output support. OpenRouter applies NVIDIA trial terms to the free Nemotron Super VL endpoint, which remains eligible only for a standalone internal test. The studio sends original briefs, storyboards and generated review frames. Keep personal or confidential content out of these requests. Public publishing remains disabled. [Meta model designation](https://dev.meta.ai/legal/geographic-use-policy?team_id=9489284844486759) · [Muse Ember free endpoint](https://openrouter.ai/meta/muse-ember-1.1:free) · [NVIDIA endpoint conditions](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free)
+
+```bash
+STUDIO_BUILD_NETWORK=host docker compose build tools
+bash docker/providers.sh add openrouter
+bash docker/providers.sh test openrouter 'meta/muse-ember-1.1:free'
+STUDIO_INFERENCE_BACKEND=openrouter-free bash docker/autonomous.sh 'A robot applies for a human job' 20
+```
+
+The current model must pass a new test after its receipt expires at 24 hours. Each production request records tokens, provider request IDs and USD cost when available in the job's `openrouter-usage.jsonl`, including responses subsequently rejected by schema validation. Visual approval still requires independent decoding, ASR, synchronization, subtitle readability and review, followed by human playback.
+
 ## Troubleshoot provider check failures
 
 **9 December 2026:** OmniRoute 3.8.55 is still the latest stable upstream release ([release](https://github.com/cheaper-inference/OmniRoute/releases/tag/v3.8.55)). The workstation reported version 3.8.55, successful dashboard auth, Redis and DNS, but HTTPS timed out from the bridge; a disposable host-network container reached a public Groq page. The daemon was started with `--iptables=false` and masquerading was disabled. The recorded evidence points to broken bridge egress, not an established invalid-key or release-version defect. [Docker's firewall documentation](https://docs.docker.com/engine/network/packet-filtering-firewalls/#prevent-docker-from-manipulating-firewall-rules) explains why disabled rules without replacements break masquerading. Do not downgrade, change keys repeatedly, weaken TLS, use proxies to bypass provider restrictions, or switch production to host networking.
