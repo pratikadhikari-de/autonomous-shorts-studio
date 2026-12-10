@@ -52,7 +52,7 @@ def fit_scene_times(plan, duration):
 
 
 def voice_size():
-    if gateway.backend() == "omniroute":
+    if gateway.backend() != "ollama":
         engine = os.environ.get("STUDIO_LOCAL_VOICE", "kokoro")
         if engine == "kokoro":
             return "82M"
@@ -82,8 +82,8 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
     configuration = {"model": model, "scene_model": scene_model, "topic": topic,
                      "duration": duration, "feedback": feedback, "voice_size": size,
                      "contract": 4, "visual_contract": visual_contract, "comedy": comedy}
-    if gateway.backend() == "omniroute":
-        configuration.update(backend="omniroute", contract=5, approved_patterns=gateway.check_policy(),
+    if gateway.backend() != "ollama":
+        configuration.update(backend=gateway.backend(), contract=5, approved_patterns=gateway.check_policy(),
                              speech_engine=os.environ.get("STUDIO_LOCAL_VOICE", "kokoro"),
                              json_mode=os.environ.get("STUDIO_OMNIROUTE_JSON_MODE", "prompt"))
     else:
@@ -105,7 +105,7 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
             unload(active)
             active = None
         active = tag
-        if gateway.backend() == "omniroute":
+        if gateway.backend() != "ollama":
             max_tokens = 6000 if tag == gateway.ROUTES["scene"] else max(3000, max_tokens)
         value, metrics = request_json(tag, prompt, schema, context=context, max_tokens=max_tokens)
         evidence["calls"][key] = metrics
@@ -222,7 +222,7 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
         story = {"title": plan["title"], "premise": plan["premise"], "style": "generated",
                  "direction": {key: value for key, value in plan.items() if key not in ("title", "premise", "scenes")},
                  "scenes": scenes}
-        if gateway.backend() == "omniroute":
+        if gateway.backend() != "ollama":
             story["direction"]["speech_engine"] = configuration["speech_engine"]
         write_json(directory / "selected.json", story)
     finally:
@@ -230,7 +230,7 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
             if active:
                 unload(active)
             evidence["unloaded"] = True
-            if gateway.backend() == "omniroute":
+            if gateway.backend() != "ollama":
                 evidence["local_model_loaded"] = False
         finally:
             write_json(evidence_path, evidence)
@@ -268,7 +268,7 @@ def review(model, topic, episode):
         "Reject serious defects and describe only changes needed to meet the brief."
     )
     try:
-        verdict, metrics = request_json(model, prompt, REVIEW, context=8192, max_tokens=1200 if gateway.backend() == "omniroute" else 380, images=images)
+        verdict, metrics = request_json(model, prompt, REVIEW, context=8192, max_tokens=1200 if gateway.backend() != "ollama" else 380, images=images)
         if (not isinstance(verdict, dict) or type(verdict.get("ready")) is not bool
                 or not isinstance(verdict.get("reason"), str) or not isinstance(verdict.get("changes"), list)
                 or not all(isinstance(item, str) for item in verdict["changes"])):

@@ -2,9 +2,11 @@
 # Pass a topic and duration to a local director; the pipeline handles execution only.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-if [[ "${STUDIO_INFERENCE_BACKEND:-omniroute}" == "omniroute" ]]; then
-  exec bash docker/api-produce.sh "$@"
-fi
+case "${STUDIO_INFERENCE_BACKEND:-omniroute}" in
+  omniroute|openrouter-free) exec bash docker/api-produce.sh "$@" ;;
+  ollama) ;;
+  *) echo 'Unknown inference backend' >&2; exit 2 ;;
+esac
 source docker/preflight.sh
 topic="${1:?Usage: docker/autonomous.sh 'topic' [seconds]}"
 duration="${2:-45}"

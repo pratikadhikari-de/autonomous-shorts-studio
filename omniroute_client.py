@@ -1,4 +1,4 @@
-"""Trusted OmniRoute adapter: free-only virtual routes, no direct-provider fallback."""
+"""Shared structured-output client for independently selected free-only API modes."""
 import base64
 import json
 import os
@@ -25,7 +25,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def backend():
     name = os.environ.get("STUDIO_INFERENCE_BACKEND", "ollama")
-    if name not in ("ollama", "omniroute"):
+    if name not in ("ollama", "omniroute", "openrouter-free"):
         raise ValueError("Unknown inference backend")
     return name
 
@@ -65,6 +65,9 @@ def request(path, key_name, payload=None, timeout=30):
 
 
 def check_policy():
+    if backend() == "openrouter-free":
+        from openrouter_studio import policy
+        return policy()
     settings, _ = request("/api/settings", "STUDIO_OMNIROUTE_POLICY_KEY")
     allow = settings.get("modelVisibilityAllowlist") if isinstance(settings, dict) else None
     if (not isinstance(settings, dict) or settings.get("freeAccessPolicy") != "strict"
@@ -79,6 +82,9 @@ def check_policy():
 
 def describe():
     allow = check_policy()
+    if backend() == "openrouter-free":
+        return {"backend": backend(), "routes": ROUTES, "approved_patterns": allow,
+                "visible_models": allow, "catalog_status": "live-zero-price"}
     if not allow:
         return {"backend": "omniroute", "routes": ROUTES, "approved_patterns": [],
                 "visible_models": [], "catalog_status": "blocked-no-approved-models"}
@@ -123,7 +129,13 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
     if seed is not None:
         payload["seed"] = seed
     start = time.monotonic()
-    response, headers = request("/v1/chat/completions", "STUDIO_OMNIROUTE_API_KEY", payload, timeout)
+    if backend() == "openrouter-free":
+        from openrouter_studio import dispatch
+        response, usage = dispatch(payload, images=bool(images), timeout=timeout)
+        headers = {}
+    else:
+        response, headers = request("/v1/chat/completions", "STUDIO_OMNIROUTE_API_KEY", payload, timeout)
+        usage = response.get("usage")
     try:
         choice = response["choices"][0]
         if choice.get("finish_reason") not in ("stop", None):
@@ -133,8 +145,7 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
             raise ValueError("Gateway response failed the requested JSON schema")
     except (KeyError, IndexError, TypeError, json.JSONDecodeError):
         raise ValueError("Malformed structured gateway completion") from None
-    usage = response.get("usage")
-    metrics = {"backend": "omniroute", "requested_route": model,
+    metrics = {"backend": backend() if backend() == "openrouter-free" else "omniroute", "requested_route": model,
                "reported_model": response.get("model"), "request_id": response.get("id"),
                "usage": usage if isinstance(usage, dict) else {}, "wall_seconds": time.monotonic()-start,
                "approved_patterns": allow,

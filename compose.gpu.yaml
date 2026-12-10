@@ -297,6 +297,37 @@ services:
     security_opt: ["no-new-privileges:true"]
     entrypoint: ["python", "-m", "provider_operator"]
 
+  openrouter-writer:
+    image: autonomous-shorts-studio-tools:local
+    pull_policy: never
+    profiles: [api]
+    working_dir: /studio
+    read_only: true
+    init: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    networks: [gateway_egress]
+    environment:
+      STUDIO_INFERENCE_BACKEND: openrouter-free
+      STUDIO_LOCAL_VOICE: kokoro
+      STUDIO_SCENE_CONTRACT: typed
+    volumes:
+      - ./output:/studio/output
+      - type: bind
+        source: ./.provider-credentials/openrouter
+        target: /credentials/openrouter
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.provider-credentials/openrouter-receipt.json
+        target: /credentials/openrouter-receipt.json
+        read_only: true
+        bind:
+          create_host_path: false
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   api-writer:
     image: autonomous-shorts-studio-tools:local
     pull_policy: never
