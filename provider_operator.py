@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from omniroute_client import NO_APPROVED_MODELS, ROUTES
 from provider_metadata import ENDPOINTS, bearer, discover, http, model_id, test_free
+from provider_env import PROVIDER_FIELDS, read_env
 
 GATEWAY = "http://127.0.0.1:20128"
 CREDENTIALS = Path("/credentials")
@@ -143,7 +144,40 @@ def free_inventory():
     return {"verified_free": verified, "production_eligible": [], "evaluated_variants": evaluated}
 
 
+def sync_env(replace=False):
+    values = read_env()
+    # Check all inputs and conflicts before writing any file.
+    pending, results = [], []
+    for provider, name in PROVIDER_FIELDS.items():
+        key = values.get(name, "")
+        if not key:
+            results.append({"provider": provider, "status": "BLANK_SKIPPED"})
+            continue
+        key = validate_key(key)
+        current = read_key(provider)
+        if current == key:
+            results.append({"provider": provider, "status": "UNCHANGED"})
+        elif current and not replace:
+            results.append({"provider": provider, "status": "CONFLICT_USE_REPLACE"})
+        else:
+            pending.append((provider, key))
+    if any(row["status"] == "CONFLICT_USE_REPLACE" for row in results):
+        return {"status": "CONFLICT_NO_CHANGES", "providers": results}, 1
+    for provider, key in pending:
+        save(CREDENTIALS / provider, key + "\n")
+        # Previous evidence is no longer applicable to a changed credential.
+        save(INVENTORY / (provider + ".json"), json.dumps({
+            "provider": provider, "checked_at": datetime.now(timezone.utc).isoformat(),
+            "authentication": "NOT_TESTED", "models": [], "production_eligible": False,
+        }) + "\n")
+        results.append({"provider": provider, "status": "STAGED"})
+    return {"status": "SYNCED", "providers": results,
+            "next": "Run check, free and routing. No inference or gateway registration performed."}, 0
+
+
 def command(args):
+    if args.command == "sync-env":
+        return sync_env(args.replace)
     if args.command == "routing":
         return routing(), 0
     if args.command == "free":
@@ -224,6 +258,8 @@ def main():
     test.add_argument("model")
     quota = sub.add_parser("quota", help="Display the last measured allowance and reset evidence")
     quota.add_argument("provider", choices=ENDPOINTS)
+    sync = sub.add_parser("sync-env", help="Stage nonblank provider keys from the protected .env")
+    sync.add_argument("--replace", action="store_true", help="Explicitly replace differing staged keys")
     for name in ("free", "routing"):
         sub.add_parser(name)
     args = parser.parse_args()

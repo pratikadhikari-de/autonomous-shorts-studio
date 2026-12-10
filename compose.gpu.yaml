@@ -289,6 +289,12 @@ services:
     volumes:
       - ./.provider-credentials:/credentials
       - ./output/providers:/inventory
+      - type: bind
+        source: ./.env
+        target: /studio-config/providers.env
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       omniroute:
         condition: service_healthy
