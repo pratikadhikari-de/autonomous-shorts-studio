@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import re
+import stat
 import time
 import urllib.error
 import urllib.request
@@ -25,14 +26,66 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def backend():
     name = os.environ.get("STUDIO_INFERENCE_BACKEND", "ollama")
-    if name not in ("ollama", "omniroute", "openrouter-free"):
+    if name not in ("ollama", "omniroute", "openrouter-free", "hub-pilot"):
         raise ValueError("Unknown inference backend")
     return name
+
+
+def hub_base():
+    value = os.environ.get("STUDIO_HUB_BASE", "http://127.0.0.1:21130")
+    if value not in ("http://127.0.0.1:21130", "http://gateway:20128"):
+        raise GatewayUnavailable("Hub pilot requires the reviewed loopback or isolated Compose gateway")
+    return value
+
+
+def hub_key():
+    path = os.environ.get("STUDIO_HUB_KEY_FILE")
+    if not path:
+        raise GatewayUnavailable("Missing private Hub project key file")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as file:
+            st = os.fstat(file.fileno())
+            if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
+                    or stat.S_IMODE(st.st_mode) != 0o600 or st.st_size > 4096):
+                raise ValueError("Unsafe credential file")
+            key = file.read(4097).decode("utf-8").strip()
+        if not re.fullmatch(r"[^\s,]{1,4096}", key):
+            raise ValueError("Invalid key")
+        return key
+    except (OSError, ValueError):
+        raise GatewayUnavailable("Hub project key file must be private and readable") from None
+
+
+def hub_output_cap():
+    try:
+        cap = int(os.environ.get("STUDIO_HUB_MAX_OUTPUT", ""))
+        if not 1 <= cap <= 2048:
+            raise ValueError
+        return cap
+    except ValueError:
+        raise GatewayUnavailable("Set STUDIO_HUB_MAX_OUTPUT to the reviewed bound (1–2048)") from None
+
+
+def hub_routes():
+    result = {role: os.environ.get("STUDIO_" + role.upper() + "_MODEL", "") for role in ROUTES}
+    groq = {"groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b", "groq/qwen/qwen3.8-27b"}
+    if (result["review"] != "groq/qwen/qwen3.8-27b" or
+            any(model not in groq and not re.fullmatch(
+                r"openrouter/[a-z0-9._-]+/[a-z0-9._-]+:free", model)
+                for model in result.values())):
+        raise GatewayUnavailable("Configure explicit reviewed Hub models for writer, scene and vision")
+    return result
 
 
 def route(role, preferred=None):
     if role not in ROUTES:
         raise ValueError("Unknown inference role")
+    if backend() == "hub-pilot":
+        chosen = hub_routes()[role]
+        if preferred is not None and preferred != chosen:
+            raise ValueError("Requested model differs from configured Hub role")
+        return chosen
     chosen = preferred or os.environ.get("STUDIO_" + role.upper() + "_MODEL") or ROUTES[role]
     if chosen != ROUTES[role]:
         raise ValueError(f"{role} requires {ROUTES[role]} in free-only API mode")
@@ -40,12 +93,18 @@ def route(role, preferred=None):
 
 
 def request(path, key_name, payload=None, timeout=30):
-    key = os.environ.get(key_name, "").strip()
+    pilot = backend() == "hub-pilot"
+    if pilot and (path not in ("/v1/models", "/v1/chat/completions") or key_name != "STUDIO_HUB_PROJECT_KEY"):
+        raise ValueError("Pilot uses only its scoped project credential")
+    key = hub_key() if pilot else os.environ.get(key_name, "").strip()
     if not key:
         raise GatewayUnavailable(f"Missing {key_name}; configure OmniRoute first")
     if path not in ("/api/settings", "/v1/models", "/v1/chat/completions"):
         raise ValueError("Unsupported gateway endpoint")
-    req = urllib.request.Request(BASE + path, headers={"Authorization": "Bearer " + key,
+    base = hub_base() if pilot else BASE
+    if pilot and payload is not None and len(json.dumps(payload).encode()) > 2 * 1024 * 1024:
+        raise GatewayUnavailable("Hub pilot request exceeds the 2 MiB wire limit")
+    req = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + key,
         "Content-Type": "application/json", "Accept": "application/json"},
         data=None if payload is None else json.dumps(payload).encode())
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -65,6 +124,13 @@ def request(path, key_name, payload=None, timeout=30):
 
 
 def check_policy():
+    if backend() == "hub-pilot":
+        hub_base()
+        hub_key()
+        hub_output_cap()
+        # The gateway performs actual account and wire-model authorization.
+        # This is local configuration, not a provider qualification claim.
+        return sorted(set(hub_routes().values()))
     if backend() == "openrouter-free":
         from openrouter_studio import policy
         return policy()
@@ -82,6 +148,12 @@ def check_policy():
 
 def describe():
     allow = check_policy()
+    if backend() == "hub-pilot":
+        data, _ = request("/v1/models", "STUDIO_HUB_PROJECT_KEY")
+        return {"backend": backend(), "routes": hub_routes(), "approved_patterns": allow,
+                "visible_models": [item["id"] for item in data.get("data", []) if "id" in item],
+                "catalog_status": "configured-models; gateway-enforced authorization",
+                "max_output": hub_output_cap()}
     if backend() == "openrouter-free":
         return {"backend": backend(), "routes": ROUTES, "approved_patterns": allow,
                 "visible_models": allow, "catalog_status": "live-zero-price"}
@@ -95,7 +167,11 @@ def describe():
 
 def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeout=480):
     from jsonschema import Draft202012Validator
-    if model not in ROUTES.values() or (images and model != ROUTES["review"]):
+    pilot = backend() == "hub-pilot"
+    routes = hub_routes() if pilot else ROUTES
+    if pilot and (type(max_tokens) is not int or not 1 <= max_tokens <= hub_output_cap()):
+        raise GatewayUnavailable("Completion budget exceeds reviewed Hub bound")
+    if model not in routes.values() or (images and model != routes["review"]):
         raise ValueError("Use only approved free-only role routes; images require the vision route")
     allow = check_policy()
     if not allow:
@@ -134,7 +210,8 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
         response, usage = dispatch(payload, images=bool(images), timeout=timeout)
         headers = {}
     else:
-        response, headers = request("/v1/chat/completions", "STUDIO_OMNIROUTE_API_KEY", payload, timeout)
+        key_name = "STUDIO_HUB_PROJECT_KEY" if pilot else "STUDIO_OMNIROUTE_API_KEY"
+        response, headers = request("/v1/chat/completions", key_name, payload, timeout)
         usage = response.get("usage")
     try:
         choice = response["choices"][0]
@@ -145,7 +222,7 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
             raise ValueError("Gateway response failed the requested JSON schema")
     except (KeyError, IndexError, TypeError, json.JSONDecodeError):
         raise ValueError("Malformed structured gateway completion") from None
-    metrics = {"backend": backend() if backend() == "openrouter-free" else "omniroute", "requested_route": model,
+    metrics = {"backend": backend() if backend() in ("openrouter-free", "hub-pilot") else "omniroute", "requested_route": model,
                "reported_model": response.get("model"), "request_id": response.get("id"),
                "usage": usage if isinstance(usage, dict) else {}, "wall_seconds": time.monotonic()-start,
                "approved_patterns": allow,
@@ -167,13 +244,15 @@ if __name__ == "__main__":
         schema = {"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],
                   "additionalProperties":False}
         for role in ("writer","scene"):
-            value, metrics = generate(ROUTES[role], "Return the word ready in answer.", schema, max_tokens=512)
+            cap = min(512, hub_output_cap()) if backend() == "hub-pilot" else 512
+            value, metrics = generate(route(role), "Return the word ready in answer.", schema, max_tokens=cap)
             print(json.dumps({"role":role,"answer":value,"metrics":metrics}, indent=2))
     if args.vision_jpeg:
         from pathlib import Path
         encoded = base64.b64encode(Path(args.vision_jpeg).read_bytes()).decode()
         schema = {"type":"object","properties":{"description":{"type":"string"}},
                   "required":["description"],"additionalProperties":False}
-        value, metrics = generate(ROUTES["review"], "Briefly describe this image.", schema,
-                                  max_tokens=512, images=[encoded])
+        cap = min(512, hub_output_cap()) if backend() == "hub-pilot" else 512
+        value, metrics = generate(route("review"), "Briefly describe this image.", schema,
+                                  max_tokens=cap, images=[encoded])
         print(json.dumps({"role":"review","answer":value,"metrics":metrics}, indent=2))
