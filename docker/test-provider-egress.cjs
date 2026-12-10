@@ -32,6 +32,11 @@ test("all blocked fails, mixed endpoints remain partial", async () => {
   assert.equal(partial.status, "PARTIAL");
   assert.equal(partial.reachable, 1);
 });
+test("recognize Node's abort error with a DOMException timeout cause", () => {
+  const cause = new DOMException("request deadline", "TimeoutError");
+  const error = Object.assign(new Error("request aborted", {cause}), {code: "ABORT_ERR"});
+  assert.equal(classify(error), "TIMEOUT");
+});
 test("reject arbitrary provider URL before transport", async () => {
   await assert.rejects(probe("https://example.com", async () => assert.fail("unexpected request")));
 });

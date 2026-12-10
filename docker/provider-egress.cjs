@@ -11,7 +11,8 @@ const endpoints = Object.freeze({
 });
 
 function classify(error) {
-  const code = error?.cause?.code || error?.code || error?.name || "UNKNOWN";
+  const causeCode = error?.cause?.code;
+  const code = (typeof causeCode === "string" && causeCode) || error?.code || error?.name || "UNKNOWN";
   if (["EAI_AGAIN", "ENOTFOUND"].includes(code)) return "DNS_FAILURE";
   if (["ETIMEDOUT", "ABORT_ERR", "AbortError", "TimeoutError", "UND_ERR_CONNECT_TIMEOUT"].includes(code))
     return "TIMEOUT";
