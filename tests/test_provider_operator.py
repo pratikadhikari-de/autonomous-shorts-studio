@@ -53,10 +53,12 @@ class ProviderProbeTests(unittest.TestCase):
     def test_success_requires_observed_real_output_on_exact_model(self):
         report = {"authentication": "VALID", "models": [metadata.classify("openrouter", FREE, COST, "VALID")],
                   "account_quota": {}}
-        response = {"model": FREE, "choices": [{"message": {"content": "STUDIO_OK"}}], "usage": {"cost": 0}}
+        response = {"model": FREE, "id": "gen-test", "choices": [{"message": {"content": "STUDIO_OK"}}],
+                    "usage": {"cost": 0, "prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15}}
         with patch.object(metadata, "http", return_value=(200, response)) as call:
             result = metadata.test_free("openrouter", "test", FREE, report)
         self.assertTrue(result["output_verified"])
+        self.assertEqual(result["usage"]["total_tokens"], 15)
         self.assertFalse(call.call_args.args[2]["provider"]["allow_fallbacks"])
         self.assertEqual(call.call_args.args[2]["provider"]["max_price"], {"prompt": 0, "completion": 0})
         response["model"] = "example/different"

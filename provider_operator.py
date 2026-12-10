@@ -189,6 +189,11 @@ def command(args):
         if args.command == "test":
             report["inference"] = test_free(provider, key, args.model, report)
             report["inference"]["checked_at"] = report["checked_at"]
+            if provider == "openrouter" and report["inference"]["status"] == "PASS":
+                from openrouter_studio import RECEIPT, STUDIO_MODELS, sign_receipt
+                if args.model in STUDIO_MODELS:
+                    save(RECEIPT, json.dumps({"inference": report["inference"],
+                                             "signature": sign_receipt(key, report["inference"])}))
         else:
             previous = INVENTORY / (provider + ".json")
             if previous.is_file() and args.command != "add":

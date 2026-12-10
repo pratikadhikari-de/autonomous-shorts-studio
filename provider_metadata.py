@@ -27,7 +27,7 @@ NVIDIA_TRIALS = {
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
-def http(url, headers=None, payload=None):
+def http(url, headers=None, payload=None, *, timeout=16):
     """Emit only HTTP status and parsed data. Callers project approved fields."""
     request = urllib.request.Request(
         url, headers={"Accept": "application/json", "Content-Type": "application/json",
@@ -35,7 +35,7 @@ def http(url, headers=None, payload=None):
         data=None if payload is None else json.dumps(payload).encode(),
     )
     try:
-        with OPENER.open(request, timeout=16) as response:
+        with OPENER.open(request, timeout=timeout) as response:
             data = response.read(MAX_BODY + 1)
             if len(data) <= MAX_BODY:
                 parsed = json.loads(data)
@@ -188,21 +188,48 @@ def test_free(provider, key, model, report):
     if (report["authentication"] != "VALID" or not allowed
             or (expiry and datetime.fromisoformat(expiry) <= datetime.now(timezone.utc))):
         return {"status": "BLOCKED", "reason": "Authenticated exact zero-price OpenRouter variant required"}
-    status, body = http(OPENROUTER + "/chat/completions", bearer(key), {
+    payload = {
         "model": model, "messages": [{"role": "user", "content": "Reply with exactly STUDIO_OK."}],
-        "max_tokens": 64, "stream": False,
-        "provider": {"allow_fallbacks": False, "max_price": {"prompt": 0, "completion": 0}},
-    })
+        "max_tokens": 384, "stream": False,
+    }
+    if model == "nvidia/nemotron-3.5-super-vl:free":
+        payload["reasoning"] = {"enabled": False}
+    status, body = openrouter_completion(key, model, payload)
     choices = body.get("choices")
     choice = choices[0] if isinstance(choices, list) and choices else {}
     message = choice.get("message") if isinstance(choice, dict) else None
     content = message.get("content") if isinstance(message, dict) else None
-    usage = body.get("usage")
-    cost = usage.get("cost") if isinstance(usage, dict) else None
+    usage = zero_usage(body)
     if status == 429:
         return {"status": "RATE_LIMITED", "http": status,
                 "reason": "The response does not distinguish a rate limit from exhausted daily quota"}
     passed = (status == 200 and body.get("model") == model and isinstance(content, str)
-              and content.strip() == "STUDIO_OK" and (cost is None or zero(cost)))
+              and content.strip() == "STUDIO_OK" and usage is not None and completion_id(body) is not None)
     return {"status": "PASS" if passed else "FAILED", "http": status,
-            "model": model, "output_verified": passed, "reported_zero_cost": zero(cost)}
+            "model": model, "output_verified": passed, "reported_zero_cost": usage is not None,
+            "usage": usage, "request_id": completion_id(body),
+            **({"output": "STUDIO_OK"} if passed else {})}
+
+
+def openrouter_completion(key, model, payload, *, timeout=90):
+    if not model_id(model) or not model.endswith(":free"):
+        raise ValueError("An exact OpenRouter free variant is required")
+    request = {**payload, "model": model, "usage": {"include": True}, "stream": False,
+               "provider": {"allow_fallbacks": False, "max_price": {"prompt": 0, "completion": 0}}}
+    return http(OPENROUTER + "/chat/completions", bearer(key), request, timeout=timeout)
+
+
+def completion_id(body):
+    value = body.get("id")
+    return value if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", value) else None
+
+
+def zero_usage(body):
+    usage = body.get("usage")
+    if not isinstance(usage, dict) or not zero(usage.get("cost")):
+        return None
+    fields = ("prompt_tokens", "completion_tokens", "total_tokens")
+    if (any(type(usage.get(field)) is not int or usage[field] <= 0 for field in fields)
+            or usage["prompt_tokens"] + usage["completion_tokens"] != usage["total_tokens"]):
+        return None
+    return {**{field: usage[field] for field in fields}, "cost_usd": 0}
