@@ -15,6 +15,27 @@ COST = {"pricing": {"prompt": "0", "completion": "0"}}
 
 
 class ProviderProbeTests(unittest.TestCase):
+    def test_vercel_credit_endpoint_checks_auth_without_treating_balance_as_free(self):
+        public = {"data": [{"id": "test/model", "pricing": {"prompt": "1", "completion": "2"}}]}
+        credits = {"balance": "4.50", "total_used": "0.50", "label": "test-secret"}
+        with patch.object(metadata, "http", side_effect=[(200, public), (200, credits)]) as call:
+            report = metadata.discover("vercel", "test-secret")
+        self.assertEqual(call.call_args_list[1].args[0], "https://ai-gateway.vercel.sh/v1/credits")
+        self.assertEqual(report["authentication"], "VALID")
+        self.assertEqual(report["account_quota"], {"balance_usd": "4.50", "total_used_usd": "0.50"})
+        self.assertEqual(report["models"][0]["classification"], "PAID")
+        self.assertNotIn("test-secret", str(report))
+
+    def test_zai_protected_metadata_finds_zero_price_candidates_without_authorizing_inference(self):
+        models = {"data": [{"id": "glm-4.6v-flash"}, {"id": "glm-5.3-flash"}]}
+        with patch.object(metadata, "http", side_effect=[(401, {}), (200, models)]):
+            report = metadata.discover("zai", "test-secret")
+        self.assertEqual(report["authentication"], "VALID")
+        self.assertEqual([row["classification"] for row in report["models"]],
+                         ["FREE_PLAN_CANDIDATE", "UNKNOWN"])
+        self.assertEqual(metadata.test_free("zai", "test-secret", "glm-4.6v-flash", report)["status"],
+                         "BLOCKED")
+
     def test_public_nvidia_catalog_cannot_authenticate(self):
         models = {"data": [{"id": "z-ai/glm-5.3-flash"}]}
         with patch.object(metadata, "http", return_value=(200, models)):

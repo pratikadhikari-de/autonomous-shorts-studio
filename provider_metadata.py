@@ -15,9 +15,9 @@ ENDPOINTS = {
     "nvidia": (NVIDIA + "/models", NVIDIA + "/models"),
     "groq": ("https://api.groq.com/openai/v1/models",) * 2,
     "openrouter": (OPENROUTER + "/models", OPENROUTER + "/key"),
-    "zai": ("https://api.z.ai/api/paas/v4/models", None),
+    "zai": ("https://api.z.ai/api/paas/v4/models",) * 2,
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/models",) * 2,
-    "vercel": ("https://ai-gateway.vercel.sh/v1/models", None),
+    "vercel": ("https://ai-gateway.vercel.sh/v1/models", "https://ai-gateway.vercel.sh/v1/credits"),
     "cloudflare-ai": (CLOUDFLARE + "/user/tokens/verify",) * 2,
 }
 NVIDIA_TRIALS = {
@@ -26,13 +26,15 @@ NVIDIA_TRIALS = {
 }
 # Exact live-discovery candidates, not an assertion that the account is free.
 GROQ_CANDIDATES = {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"}
+ZAI_ZERO_PRICE = {"glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"}
+USER_AGENT = "AutonomousShortsStudio/1.0"
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
 def http(url, headers=None, payload=None, *, timeout=16, method=None):
     """Emit only HTTP status and parsed data. Callers project approved fields."""
     request = urllib.request.Request(
-        url, headers={"Accept": "application/json", "Content-Type": "application/json",
+        url, headers={"Accept": "application/json", "Content-Type": "application/json", "User-Agent": USER_AGENT,
                       **(headers or {})},
         data=None if payload is None else json.dumps(payload).encode(), method=method,
     )
@@ -93,6 +95,8 @@ def auth_state(provider, status, anonymous_status, data):
         return "UNKNOWN"
     if provider == "openrouter" and isinstance(data.get("data"), dict):
         return "VALID" if data["data"].get("is_management_key") is False else "UNKNOWN"
+    if provider == "vercel":
+        return "VALID" if len(vercel_credit_evidence(data)) == 2 else "UNKNOWN"
     if provider == "cloudflare-ai" and data.get("success") is True:
         result = data.get("result")
         if isinstance(result, dict) and result.get("status") == "active":
@@ -123,6 +127,12 @@ def key_quota(data):
     return result
 
 
+def vercel_credit_evidence(data):
+    fields = ("balance", "total_used")
+    return {f"{field}_usd": str(data[field]) for field in fields
+            if re.fullmatch(r"[0-9]{1,14}(?:\.[0-9]{1,12})?", str(data.get(field)))}
+
+
 def discover(provider, key):
     catalog, auth_url = ENDPOINTS[provider]
     transport, public_data = http(catalog)
@@ -133,7 +143,10 @@ def discover(provider, key):
     auth = auth_state(provider, auth_http, transport, auth_data) if key else "NO_LOCAL_KEY"
     rows = model_rows(auth_data if auth_url == catalog and model_rows(auth_data) else public_data)
     quota = key_quota(auth_data) if provider == "openrouter" and auth == "VALID" else {}
+    if provider == "vercel" and auth == "VALID":
+        quota = vercel_credit_evidence(auth_data)
     result = {"provider": provider, "transport_http": transport, "auth_http": auth_http,
+              "catalog_model_count": len(rows),
               "authentication": auth, "account_quota": quota,
               "quota_note": "No verified account-specific inference allowance or reset"}
     if provider == "groq":
@@ -143,6 +156,8 @@ def discover(provider, key):
         result["published_free_variant_limits"] = {"rpm": 20, "default_rpd": 50,
                                                       "rpd_for_eligible_funded_accounts": 1000}
         result["quota_note"] = "Key spending limit is separate from remaining free requests"
+    if provider == "vercel":
+        result["quota_note"] = "Team credit balance does not establish a Free tier, eligible models or disabled top-ups"
     result["models"] = [classify(provider, model, row, auth)
                         for model, row in sorted(rows.items()) if not key or key not in model]
     if provider == "nvidia" and "z-ai/glm-5.3" not in rows:
@@ -155,7 +170,8 @@ def groq_quota_sample(key):
     """Groq's actual response-header sample, never a fabricated account balance."""
     if not key:
         return {}
-    req = urllib.request.Request(ENDPOINTS["groq"][0], headers={"Accept": "application/json", **bearer(key)})
+    req = urllib.request.Request(ENDPOINTS["groq"][0],
+                                 headers={"Accept": "application/json", "User-Agent": USER_AGENT, **bearer(key)})
     try:
         with OPENER.open(req, timeout=16) as response:
             if response.status != 200:
@@ -184,12 +200,12 @@ def classify(provider, model, row, auth):
         status, reason = "FREE_TRIAL_ONLY", NVIDIA_TRIALS[model]
     elif provider == "groq" and model in GROQ_CANDIDATES:
         status, reason = "FREE_PLAN_CANDIDATE", "Published Groq Free-plan model; account plan and fresh strict quota must be verified"
-    elif provider == "zai" and model.lower() == "glm-4.7-flash":
+    elif provider == "zai" and model.lower() in ZAI_ZERO_PRICE:
         status, reason = "FREE_PLAN_CANDIDATE", "Published zero token price; authenticated quota and routing support unverified"
     elif provider == "gemini" and model in ("models/gemini-3.8-flash", "gemini-3.8-flash"):
         status, reason = "FREE_PLAN_CANDIDATE", "Published Gemini Free tier; project billing, terms and gateway support unverified"
-    elif provider == "openrouter":
-        if free_variant(model, row):
+    elif provider in ("openrouter", "vercel"):
+        if provider == "openrouter" and free_variant(model, row):
             status, reason = "FREE_BUT_GATEWAY_UNSUPPORTED", "Exact zero-price variant; pinned strict gateway lacks hard-stop evidence"
         elif any(isinstance(row.get("pricing"), dict) and field in row["pricing"]
                  and _positive(row["pricing"][field]) for field in ("prompt", "completion")):
