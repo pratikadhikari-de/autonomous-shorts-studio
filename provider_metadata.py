@@ -1,0 +1,208 @@
+"""Non-billable provider discovery and an exact-model OpenRouter evaluation."""
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import json
+import re
+import urllib.error
+import urllib.request
+
+from omniroute_client import MAX_BODY, NoRedirect
+
+NVIDIA = "https://integrate.api.nvidia.com/v1"
+OPENROUTER = "https://openrouter.ai/api/v1"
+CLOUDFLARE = "https://api.cloudflare.com/client/v4"
+ENDPOINTS = {
+    "nvidia": (NVIDIA + "/models", NVIDIA + "/models"),
+    "groq": ("https://api.groq.com/openai/v1/models",) * 2,
+    "openrouter": (OPENROUTER + "/models", OPENROUTER + "/key"),
+    "zai": ("https://api.z.ai/api/paas/v4/models", None),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/models",) * 2,
+    "vercel": ("https://ai-gateway.vercel.sh/v1/models", None),
+    "cloudflare-ai": (CLOUDFLARE + "/user/tokens/verify",) * 2,
+}
+NVIDIA_TRIALS = {
+    "z-ai/glm-5.3-flash": "No NVIDIA free-catalog entry in OmniRoute 3.8.55",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": "No hard-stop metadata in OmniRoute 3.8.55",
+}
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+
+def http(url, headers=None, payload=None):
+    """Emit only HTTP status and parsed data. Callers project approved fields."""
+    request = urllib.request.Request(
+        url, headers={"Accept": "application/json", "Content-Type": "application/json",
+                      **(headers or {})},
+        data=None if payload is None else json.dumps(payload).encode(),
+    )
+    try:
+        with OPENER.open(request, timeout=16) as response:
+            data = response.read(MAX_BODY + 1)
+            if len(data) <= MAX_BODY:
+                parsed = json.loads(data)
+                if isinstance(parsed, dict):
+                    return response.status, parsed
+            return response.status, {}
+    except urllib.error.HTTPError as error:
+        status = error.code
+        error.close()
+        return status, {}
+    except (OSError, ValueError):
+        return None, {}
+
+
+def bearer(key):
+    return {"Authorization": "Bearer " + key} if key else {}
+
+
+def model_id(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[a-zA-Z0-9_@.:-][a-zA-Z0-9_@./:-]{0,255}", value))
+
+
+def model_rows(data):
+    rows = data.get("data") or data.get("models") or []
+    if not isinstance(rows, list):
+        return {}
+    return {row.get("id", row.get("name")): row for row in rows
+            if isinstance(row, dict) and model_id(row.get("id", row.get("name")))}
+
+
+def zero(value):
+    try:
+        return not isinstance(value, bool) and Decimal(str(value)).is_zero()
+    except (InvalidOperation, ValueError):
+        return False
+
+
+def free_variant(model, row):
+    pricing = row.get("pricing")
+    return (model.endswith(":free") and isinstance(pricing, dict)
+            and {"prompt", "completion"} <= pricing.keys()
+            and all(zero(value) for value in pricing.values()))
+
+
+def auth_state(provider, status, anonymous_status, data):
+    if status == 401:
+        return "AUTH_FAILED"
+    if status == 403:
+        return "FORBIDDEN"
+    if status == 429:
+        return "RATE_LIMITED"
+    if status != 200:
+        return "UNKNOWN"
+    if provider == "openrouter" and isinstance(data.get("data"), dict):
+        return "VALID" if data["data"].get("is_management_key") is False else "UNKNOWN"
+    if provider == "cloudflare-ai" and data.get("success") is True:
+        result = data.get("result")
+        if isinstance(result, dict) and result.get("status") == "active":
+            return "VALID"
+    if anonymous_status in (400, 401, 403) and model_rows(data):
+        return "VALID"
+    return "UNKNOWN"
+
+
+def key_quota(data):
+    key_data = data.get("data")
+    if not isinstance(key_data, dict):
+        return {}
+    allowed = ("limit", "limit_remaining", "usage", "usage_daily")
+    result = {field: key_data[field] for field in allowed
+              if type(key_data.get(field)) in (int, float)}
+    reset = key_data.get("limit_reset")
+    if reset in ("daily", "weekly", "monthly"):
+        result["key_spend_reset"] = reset
+    expiry = key_data.get("expires_at")
+    if isinstance(expiry, str):
+        try:
+            date = datetime.fromisoformat(expiry)
+            if date.tzinfo:
+                result["expires_at"] = date.astimezone(timezone.utc).isoformat()
+        except ValueError:
+            pass
+    return result
+
+
+def discover(provider, key):
+    catalog, auth_url = ENDPOINTS[provider]
+    transport, public_data = http(catalog)
+    auth_http, auth_data = None, {}
+    credential_headers = {"x-goog-api-key": key} if provider == "gemini" and key else bearer(key)
+    if key and auth_url:
+        auth_http, auth_data = http(auth_url, credential_headers)
+    auth = auth_state(provider, auth_http, transport, auth_data) if key else "NO_LOCAL_KEY"
+    rows = model_rows(auth_data if auth_url == catalog and model_rows(auth_data) else public_data)
+    quota = key_quota(auth_data) if provider == "openrouter" and auth == "VALID" else {}
+    result = {"provider": provider, "transport_http": transport, "auth_http": auth_http,
+              "authentication": auth, "account_quota": quota,
+              "quota_note": "No verified account-specific inference allowance or reset"}
+    if provider == "openrouter":
+        result["published_free_variant_limits"] = {"rpm": 20, "default_rpd": 50,
+                                                      "rpd_for_eligible_funded_accounts": 1000}
+        result["quota_note"] = "Key spending limit is separate from remaining free requests"
+    result["models"] = [classify(provider, model, row, auth)
+                        for model, row in sorted(rows.items()) if not key or key not in model]
+    if provider == "nvidia" and "z-ai/glm-5.3" not in rows:
+        result["models"].append({"id": "z-ai/glm-5.3", "classification": "UNKNOWN",
+                                 "reason": "NVIDIA prototype is deprecated and absent from discovery"})
+    return result
+
+
+def classify(provider, model, row, auth):
+    status, reason = "UNKNOWN", "No verified free billing or account hard stop"
+    if auth == "AUTH_FAILED":
+        status, reason = "AUTH_FAILED", "Official metadata returned HTTP 401"
+    elif provider == "nvidia" and model in NVIDIA_TRIALS:
+        status, reason = "FREE_TRIAL_ONLY", NVIDIA_TRIALS[model]
+    elif provider == "openrouter":
+        if free_variant(model, row):
+            status, reason = "FREE_BUT_GATEWAY_UNSUPPORTED", "Exact zero-price variant; pinned strict gateway lacks hard-stop evidence"
+        elif any(isinstance(row.get("pricing"), dict) and field in row["pricing"]
+                 and _positive(row["pricing"][field]) for field in ("prompt", "completion")):
+            status, reason = "PAID", "Official catalog returns a positive token price"
+    result = {"id": model, "classification": status, "reason": reason}
+    architecture = row.get("architecture")
+    if provider == "openrouter" and isinstance(architecture, dict):
+        inputs = architecture.get("input_modalities")
+        parameters = row.get("supported_parameters")
+        result["advertised"] = {
+            "text_input": isinstance(inputs, list) and "text" in inputs,
+            "image_input": isinstance(inputs, list) and "image" in inputs,
+            "structured_output": isinstance(parameters, list) and "structured_outputs" in parameters,
+        }
+    return result
+
+
+def _positive(value):
+    try:
+        return Decimal(str(value)) > 0
+    except (InvalidOperation, ValueError):
+        return False
+
+
+def test_free(provider, key, model, report):
+    """Run a bounded internal trial on an exact zero-price model, with no fallback."""
+    if provider != "openrouter":
+        return {"status": "BLOCKED", "reason": "No account-specific zero-charge inference contract verified for this provider"}
+    allowed = any(row["id"] == model and row["classification"] == "FREE_BUT_GATEWAY_UNSUPPORTED"
+                  for row in report["models"])
+    expiry = report["account_quota"].get("expires_at")
+    if (report["authentication"] != "VALID" or not allowed
+            or (expiry and datetime.fromisoformat(expiry) <= datetime.now(timezone.utc))):
+        return {"status": "BLOCKED", "reason": "Authenticated exact zero-price OpenRouter variant required"}
+    status, body = http(OPENROUTER + "/chat/completions", bearer(key), {
+        "model": model, "messages": [{"role": "user", "content": "Reply with exactly STUDIO_OK."}],
+        "max_tokens": 64, "stream": False,
+        "provider": {"allow_fallbacks": False, "max_price": {"prompt": 0, "completion": 0}},
+    })
+    choices = body.get("choices")
+    choice = choices[0] if isinstance(choices, list) and choices else {}
+    message = choice.get("message") if isinstance(choice, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    usage = body.get("usage")
+    cost = usage.get("cost") if isinstance(usage, dict) else None
+    if status == 429:
+        return {"status": "RATE_LIMITED", "http": status,
+                "reason": "The response does not distinguish a rate limit from exhausted daily quota"}
+    passed = (status == 200 and body.get("model") == model and isinstance(content, str)
+              and content.strip() == "STUDIO_OK" and (cost is None or zero(cost)))
+    return {"status": "PASS" if passed else "FAILED", "http": status,
+            "model": model, "output_verified": passed, "reported_zero_cost": zero(cost)}
