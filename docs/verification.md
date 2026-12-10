@@ -207,3 +207,7 @@ Run the end-to-end acceptance using the [OpenRouter free production profile](omn
 ## Single env intake and native gateway configuration
 
 The owner requested one local .env for all providers and no dashboard onboarding. Added protected template initialization, literal provider-only parsing, explicit conflict handling, stale evidence invalidation and a native Groq configuration command with live quota-header and owner Free-plan confirmation gates. Added the [dated provider research](provider-research.md). Offline CI verifies the code and configuration, not the owner's actual keys or provider plan. The remote changes do not import live credentials, activate paid routes, modify pinned upstream source or prove live inference. Native OpenRouter/other-provider compatibility still requires additional verified support; the exact zero-price OpenRouter profile is retained.
+
+The local `init-env` run preserved existing assignments and set mode 0600. The file opened in the local editor. At this checkpoint, no provider key fields had been saved. Credential validation, Groq organization and quota confirmation, native routing, and the autonomous video require account evidence.
+
+The pinned Groq import path creates proxy-enabled connections by default. The operator disables the proxy on its own imported connection through a settings-only PATCH and reads it back before opening the allowlist. It leaves the allowlist closed if the update fails. Docker ran 58 offline tests and built MkDocs in strict mode with no credential mounts.
