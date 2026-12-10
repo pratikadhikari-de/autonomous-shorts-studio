@@ -1,6 +1,7 @@
 import copy
 import unittest
-from scene_contract import compile_scene
+from xml.etree import ElementTree as ET
+from scene_contract import compile_compact_scene, compile_scene
 from generated_art import validate_visual
 
 
@@ -34,6 +35,23 @@ class SceneContractTests(unittest.TestCase):
             board["shapes"][1][key] = value
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):
                 compile_scene(board)
+    def test_compact_shape_parent_keeps_art_and_motion_together(self):
+        board = example()
+        board["shapes"][2]["parent"] = "head"
+        board["motions"][0]["id"] = "head"
+        with self.assertRaises(ValueError):
+            compile_scene(board)
+        compact = [{"kind": shape["kind"], "id": shape["id"], "p": shape["parent"],
+                    "v": shape["values"], "d": shape["path"], "f": shape["fill"],
+                    "s": shape["stroke"], "w": shape["stroke_width"]} for shape in board["shapes"]]
+        result = compile_compact_scene({"shapes": compact, "motions": board["motions"]})
+        group = ET.fromstring(result["svg"]).find(".//g[@id='head']")
+        self.assertEqual([item.tag for item in group], ["circle", "rect"])
+        self.assertEqual(group[0].get("r"), "40")
+        self.assertEqual(result["motions"], board["motions"])
+        compact[2]["p"] = "missing"
+        with self.assertRaises(ValueError):
+            compile_compact_scene({"shapes": compact, "motions": board["motions"]})
     def test_rejects_unknown_motion(self):
         board=example()
         board["motions"][0]["id"]="absent"

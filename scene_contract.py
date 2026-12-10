@@ -54,20 +54,23 @@ def compile_compact_scene(data):
     shapes = [{"kind":shape["kind"], "id":shape["id"], "parent":shape["p"],
                 "values":shape["v"], "path":shape["d"], "fill":shape["f"],
                 "stroke":shape["s"], "stroke_width":shape["w"]} for shape in data["shapes"]]
-    return compile_scene({"shapes":shapes,"motions":data["motions"]})
+    return compile_scene({"shapes":shapes,"motions":data["motions"]}, group_shape_parents=True)
 
 
 def bounded(value, lo=-1700, hi=1700):
     return type(value) in (int,float) and math.isfinite(value) and lo <= value <= hi
 
 
-def compile_scene(data):
+def compile_scene(data, *, group_shape_parents=False):
     try:
         if not isinstance(data, dict) or set(data) != {"shapes","motions"}:
             raise ValueError("Expected shapes and motions")
         shapes = data["shapes"]
         if not isinstance(shapes, list) or not 4 <= len(shapes) <= 50:
             raise ValueError("Expected 4–50 shapes")
+        # A compact shape can carry its children in a generated SVG group.
+        # Keep the original ID on the group so motions move the whole assembly.
+        referenced_parents = {shape["parent"] for shape in shapes} if group_shape_parents else set()
         root = ET.Element("svg", {"viewBox":"0 0 600 850"})
         parents = {"":root}
         ids = set()
@@ -108,7 +111,11 @@ def compile_scene(data):
                 raise ValueError("Only paths may contain path commands")
             if kind != "group":
                 attrs.update(fill=fill,stroke=stroke,**{"stroke-width":str(stroke_width)})
-            node = ET.SubElement(parents[parent], "g" if kind=="group" else kind, attrs)
+            container = parents[parent]
+            if kind != "group" and ident in referenced_parents:
+                container = ET.SubElement(container, "g", {"id": attrs.pop("id")})
+                parents[ident] = container
+            node = ET.SubElement(container, "g" if kind=="group" else kind, attrs)
             ids.add(ident)
             if kind == "group":
                 parents[ident] = node

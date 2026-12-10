@@ -140,7 +140,7 @@ def audio_lengths(story, directory):
             for i, scene in enumerate(story["scenes"])]
 
 
-def timeline(story, lengths, target_seconds=None):
+def timeline(story, lengths, target_seconds=None, *, redistribute_holds=False):
     times = []
     for scene, length in zip(story["scenes"], lengths):
         read_time = len("".join(scene["line"].split())) / 15 + 0.6
@@ -150,7 +150,18 @@ def timeline(story, lengths, target_seconds=None):
         if target_seconds is not None and sum(planned) != target_seconds:
             raise ValueError("The local director's timeline differs from the requested duration")
         if any(minimum > hold for minimum, hold in zip(times, planned)):
-            raise ValueError("Narration or captions exceed the local director's assigned scene times")
+            if not redistribute_holds:
+                raise ValueError("Narration or captions exceed the local director's assigned scene times")
+            minimum_frames = [math.ceil(max(3, seconds) * FPS) for seconds in times]
+            remaining = sum(planned) * FPS - sum(minimum_frames)
+            if remaining < 0:
+                raise ValueError("Narration or captions exceed the total available running time")
+            frames = minimum_frames.copy()
+            for index, hold in enumerate(planned):
+                extra = min(remaining, max(0, hold * FPS - frames[index]))
+                frames[index] += extra
+                remaining -= extra
+            return [count / FPS for count in frames]
         return planned
     if target_seconds is not None:
         frames = [math.ceil(duration * FPS) for duration in times]
@@ -169,12 +180,12 @@ def timeline(story, lengths, target_seconds=None):
     return times
 
 
-def speech_tempo(story, lengths, target_seconds):
+def speech_tempo(story, lengths, target_seconds, *, redistribute_holds=False):
     """Keep normal speech unless the requested running time needs a small speed adjustment."""
     for speed in (1, 1.04, 1.08, 1.12, 1.16, 1.20):
         adjusted = [length / speed + (0.03 if length and speed > 1 else 0) for length in lengths]
         try:
-            timeline(story, adjusted, target_seconds)
+            timeline(story, adjusted, target_seconds, redistribute_holds=redistribute_holds)
             return speed
         except ValueError:
             if target_seconds is None or speed == 1.20:

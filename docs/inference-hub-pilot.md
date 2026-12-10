@@ -37,3 +37,11 @@ Before production, the Hub dashboard recorded four lifetime requests, 1,551 prom
 ## Bounded resume
 
 Set `STUDIO_HUB_MAX_REQUESTS` to the authorized total when running a bounded episode. Studio counts saved calls, including a rejected or interrupted call, before dispatch. It reserves the last slot for vision. For reviewed Groq GPT-OSS routes, the storyboard uses provider-constrained JSON and local validation. If one fewer scene-generation call remains than the number of unfinished scenes, Studio can request two scenes together using compact typed geometry. It compiles each through the existing visual validator and retains accepted scene checkpoints. A failure still stops the producer. Resume the same output directory only with operator authorization and sufficient remaining calls.
+
+## First complete local render on 2026-12-10
+
+The Studio key exposed two scoped Groq routes. GPT-OSS 120B proposed three concepts and selected *Lost in Translation*. Eight bounded completion attempts produced the selected concept, four-scene storyboard and four animated vector scenes. Two responses were rejected by Groq during JSON generation and reported no token counts. The operator approved two explicit checkpoint resumes. Studio reused accepted content throughout.
+
+The final scene's typed payload used a primitive as a parent. The compact compiler now wraps that primitive and its children in a valid SVG group and retains the original motion target. Kokoro generated all four lines. The renderer redistributed existing scene holds on frame boundaries and used 1.04× speech tempo to fit exactly 15 seconds. HyperFrames encoded 1080 × 1920 H.264 at 30 fps with AAC audio. Full decode, caption readability and synchronization passed. Base Whisper reported one homophone mismatch. The already installed small English model rechecked the same encoded audio and matched all four lines.
+
+The workstation opened the MP4 in VLC. The Groq review record expired before the render was ready, leaving the authorized vision call unused at this checkpoint. The Hub dashboard reported $0.00 and Groq Free with billing inactive was owner-verified before writing. The two rejected requests have unknown token amounts. No publication was triggered.

@@ -38,3 +38,18 @@ class GeneratedArtTests(unittest.TestCase):
         self.assertGreater(speech_tempo(story, [4.5, 4, 1], 15), 1)
         with self.assertRaises(ValueError):
             timeline(story, [2, 4, 1], 16)
+
+    def test_redistributes_scene_holds_within_exact_frame_budget(self):
+        story = {"style": "generated",
+                 "scenes": [{"seconds": hold, "line": "An existing line."} for hold in (4, 4, 4, 3)]}
+        lengths = [2, 2.975, 3.15, 4]
+        with self.assertRaises(ValueError):
+            speech_tempo(story, lengths, 15)
+        speed = speech_tempo(story, lengths, 15, redistribute_holds=True)
+        adjusted = [length / speed + 0.03 for length in lengths]
+        holds = timeline(story, adjusted, 15, redistribute_holds=True)
+        self.assertAlmostEqual(sum(holds), 15)
+        self.assertGreater(holds[-1], 4)
+        self.assertTrue(all(hold >= 3 for hold in holds))
+        with self.assertRaises(ValueError):
+            timeline(story, [5] * 4, 15, redistribute_holds=True)

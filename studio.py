@@ -269,7 +269,14 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
     if stage == "speech":
         print(path, flush=True)
         return path
-    speed = speech_tempo(story, lengths, target_seconds)
+    redistribute_holds = False
+    try:
+        speed = speech_tempo(story, lengths, target_seconds)
+    except ValueError:
+        if story.get("style") != "generated" or target_seconds is None:
+            raise
+        redistribute_holds = True
+        speed = speech_tempo(story, lengths, target_seconds, redistribute_holds=True)
     for i, size in enumerate(lengths):
         if size:
             source, destination = checkpoint / f"voice{i}.wav", path / f"voice{i}.wav"
@@ -278,7 +285,7 @@ def produce(story, prepare_only=False, *, stage="render", speech="kokoro", rende
             else:
                 retime_voice(source, destination, speed, path / f"retime-{i}.log")
     lengths = audio_lengths(story, path)
-    times = timeline(story, lengths, target_seconds)
+    times = timeline(story, lengths, target_seconds, redistribute_holds=redistribute_holds)
     write_json(path / "timeline.json", times)
     mix(path)
     export_captions(path, story, times)
