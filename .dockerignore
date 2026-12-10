@@ -16,6 +16,7 @@ output
 site
 voices
 .env
+.provider-credentials
 **/.env
 *.pkl
 client_secrets.json

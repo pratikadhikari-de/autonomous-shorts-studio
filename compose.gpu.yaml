@@ -274,6 +274,29 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  api-providers:
+    image: autonomous-shorts-studio-tools:local
+    pull_policy: never
+    profiles: [api]
+    working_dir: /studio
+    read_only: true
+    init: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    network_mode: service:omniroute
+    environment:
+      STUDIO_OMNIROUTE_API_KEY: "${STUDIO_OMNIROUTE_API_KEY:-}"
+      STUDIO_OMNIROUTE_POLICY_KEY: "${STUDIO_OMNIROUTE_POLICY_KEY:-}"
+    volumes:
+      - ./.provider-credentials:/credentials
+      - ./output/providers:/inventory
+    depends_on:
+      omniroute:
+        condition: service_healthy
+    mem_limit: 256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["python", "-m", "provider_operator"]
+
   api-writer:
     image: autonomous-shorts-studio-tools:local
     pull_policy: never

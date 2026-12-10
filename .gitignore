@@ -2,6 +2,7 @@
 node_modules/
 output/
 .env
+.provider-credentials/
 *.pkl
 client_secrets.json
 __pycache__/
