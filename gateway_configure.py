@@ -9,7 +9,7 @@ import json
 import re
 
 from omniroute_client import NO_APPROVED_MODELS
-from provider_metadata import GROQ_CANDIDATES, discover
+from provider_metadata import GROQ_CANDIDATES, discover, groq_quota_sample
 from provider_env import read_env
 
 
@@ -42,6 +42,11 @@ def configure_groq(apply=False):
         return {**result, "status": "BLOCKED_AUTH_OR_DISCOVERY"}, 1
     if not result["plan_confirmation"]:
         return {**result, "status": "BLOCKED_CONFIRM_FREE_ORGANIZATION"}, 1
+    sample = groq_quota_sample(key)
+    result["live_quota_sample"] = sample
+    if not all(sample.get(window, {}).get("remaining", 0) > 0
+               for window in ("requests_per_day", "tokens_per_minute")):
+        return {**result, "status": "BLOCKED_NO_POSITIVE_LIVE_QUOTA"}, 1
     status, settings = op.local("/api/settings")
     if status != 200 or not strict_settings(settings):
         return {**result, "status": "BLOCKED_STRICT_OR_CLOUD_POLICY"}, 1

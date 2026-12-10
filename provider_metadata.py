@@ -151,6 +151,31 @@ def discover(provider, key):
     return result
 
 
+def groq_quota_sample(key):
+    """Groq's actual response-header sample, never a fabricated account balance."""
+    if not key:
+        return {}
+    req = urllib.request.Request(ENDPOINTS["groq"][0], headers={"Accept": "application/json", **bearer(key)})
+    try:
+        with OPENER.open(req, timeout=16) as response:
+            if response.status != 200:
+                return {}
+            sample = {}
+            for name, window in (("requests", "requests_per_day"), ("tokens", "tokens_per_minute")):
+                limit = response.headers.get("x-ratelimit-limit-" + name, "")
+                left = response.headers.get("x-ratelimit-remaining-" + name, "")
+                reset = response.headers.get("x-ratelimit-reset-" + name, "")
+                if not (re.fullmatch(r"[0-9]{1,12}", limit) and re.fullmatch(r"[0-9]{1,12}", left)
+                        and 0 <= int(left) <= int(limit) and int(limit) > 0):
+                    continue
+                sample[window] = {"limit": int(limit), "remaining": int(left)}
+                if re.fullmatch(r"(?:[0-9]+(?:\.[0-9]+)?(?:ms|s|m|h|d)){1,6}", reset):
+                    sample[window]["reset_in"] = reset
+            return sample
+    except (OSError, ValueError):
+        return {}
+
+
 def classify(provider, model, row, auth):
     status, reason = "UNKNOWN", "No verified free billing or account hard stop"
     if auth == "AUTH_FAILED":
@@ -159,6 +184,8 @@ def classify(provider, model, row, auth):
         status, reason = "FREE_TRIAL_ONLY", NVIDIA_TRIALS[model]
     elif provider == "groq" and model in GROQ_CANDIDATES:
         status, reason = "FREE_PLAN_CANDIDATE", "Published Groq Free-plan model; account plan and fresh strict quota must be verified"
+    elif provider == "zai" and model.lower() == "glm-4.7-flash":
+        status, reason = "FREE_PLAN_CANDIDATE", "Published zero token price; authenticated quota and routing support unverified"
     elif provider == "gemini" and model in ("models/gemini-3.8-flash", "gemini-3.8-flash"):
         status, reason = "FREE_PLAN_CANDIDATE", "Published Gemini Free tier; project billing, terms and gateway support unverified"
     elif provider == "openrouter":

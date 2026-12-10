@@ -103,3 +103,19 @@ class ProviderProbeTests(unittest.TestCase):
                 document["checked_at"] = yesterday
                 path.write_text(json.dumps(document))
                 self.assertTrue(operator.free_inventory()["evaluated_variants"][0]["stale"])
+
+    def test_groq_quota_header_sample(self):
+        from unittest.mock import MagicMock
+        response = MagicMock()
+        response.status = 200
+        response.headers = {"x-ratelimit-limit-requests": "1000", "x-ratelimit-remaining-requests": "999",
+                            "x-ratelimit-reset-requests": "23h4m", "x-ratelimit-limit-tokens": "8000",
+                            "x-ratelimit-remaining-tokens": "7999", "x-ratelimit-reset-tokens": "1.2s"}
+        with patch.object(metadata.OPENER, "open") as opener:
+            opener.return_value.__enter__.return_value = response
+            quota = metadata.groq_quota_sample("secret")
+            self.assertEqual(quota["requests_per_day"], {"limit": 1000, "remaining": 999, "reset_in": "23h4m"})
+            self.assertEqual(quota["tokens_per_minute"]["remaining"], 7999)
+            self.assertNotIn("secret", str(quota))
+            response.headers = {}
+            self.assertEqual(metadata.groq_quota_sample("secret"), {})

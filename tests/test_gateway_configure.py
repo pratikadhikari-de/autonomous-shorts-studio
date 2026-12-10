@@ -11,6 +11,7 @@ MODEL = "openai/gpt-oss-120b"
 SETTINGS = {"freeAccessPolicy": "strict", "hidePaidModels": True, "excludeTosAvoid": True,
             "cloudEnabled": False, "settingsRevision": 3, "modelVisibilityAllowlist": [NO_APPROVED_MODELS]}
 DISCOVERY = {"authentication": "VALID", "models": [{"id": MODEL}]}
+QUOTA = {"requests_per_day": {"remaining": 900}, "tokens_per_minute": {"remaining": 7000}}
 
 
 class NativeConfigTests(unittest.TestCase):
@@ -37,6 +38,7 @@ class NativeConfigTests(unittest.TestCase):
              patch.object(config, "read_env", return_value={"GROQ_API_KEY": "test", "STUDIO_GROQ_FREE_PLAN_CONFIRMED": "1"}), \
              patch.object(op, "read_key", return_value="test"), \
              patch.object(config, "discover", return_value=DISCOVERY), \
+             patch.object(config, "groq_quota_sample", return_value=QUOTA), \
              patch.object(op, "safe_connections", side_effect=[[], [{"id": "test-id", "provider": "groq", "isActive": True}]]), \
              patch.object(op, "routing", return_value={"strict": True}), \
              patch.object(op, "local", side_effect=[(200, SETTINGS),
@@ -49,3 +51,14 @@ class NativeConfigTests(unittest.TestCase):
             self.assertEqual(call.call_args_list[3].kwargs["method"], "PATCH")
             self.assertEqual(call.call_args_list[3].kwargs["payload"]["expectedRevision"], 3)
             self.assertNotIn("apiKey", str(result))
+
+    def test_missing_quota_blocks_all_gateway_writes(self):
+        with patch.object(config, "read_env", return_value={"GROQ_API_KEY": "test", "STUDIO_GROQ_FREE_PLAN_CONFIRMED": "1"}), \
+             patch.object(op, "read_key", return_value="test"), \
+             patch.object(config, "discover", return_value=DISCOVERY), \
+             patch.object(config, "groq_quota_sample", return_value={}), \
+             patch.object(op, "local") as call:
+            result, code = config.configure_groq(True)
+            self.assertEqual(code, 1)
+            self.assertEqual(result["status"], "BLOCKED_NO_POSITIVE_LIVE_QUOTA")
+            call.assert_not_called()
