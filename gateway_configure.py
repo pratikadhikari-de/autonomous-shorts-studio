@@ -26,6 +26,14 @@ def strict_settings(settings):
             and isinstance(settings.get("modelVisibilityAllowlist"), list))
 
 
+def is_studio_connection(row, connection_id):
+    return (row.get("id") == connection_id
+            and row.get("name") == "studio-groq-free"
+            and row.get("authType") == "apikey"
+            and row.get("isActive") is True
+            and not row.get("providerSpecificData"))
+
+
 def configure_groq(apply=False):
     import provider_operator as op
     values = read_env()
@@ -62,12 +70,11 @@ def configure_groq(apply=False):
         record = json.loads(record_path.read_text(encoding="utf-8"))
         row = existing[0]
         connection_id = row.get("id")
-        if (not isinstance(connection_id, str)
+        if (not isinstance(connection_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", connection_id)
                 or record.get("id") != connection_id
                 or not hmac.compare_digest(str(record.get("signature")), signature(key, connection_id))
-                or row.get("isActive") is not True
-                or row.get("proxyEnabled") is True
-                or row.get("providerSpecificData")):
+                or not is_studio_connection(row, connection_id)
+                or (row.get("proxyEnabled") is not False and current != [NO_APPROVED_MODELS])):
             return {**result, "status": "BLOCKED_EXISTING_GROQ_REVIEW_REQUIRED"}, 1
     if current != [NO_APPROVED_MODELS] and not (connection_id and current and set(current) <= set(models)):
         return {**result, "status": "BLOCKED_EXISTING_ALLOWLIST_REVIEW_REQUIRED"}, 1
@@ -87,13 +94,21 @@ def configure_groq(apply=False):
         connection_id = rows[0].get("id")
         if not isinstance(connection_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", connection_id):
             return {**result, "status": "IMPORT_ID_MISSING"}, 1
-        actual = [row for row in op.safe_connections() if row["provider"] == "groq"]
-        if (len(actual) != 1 or actual[0].get("id") != connection_id
-                or actual[0].get("isActive") is not True
-                or actual[0].get("proxyEnabled") is True
-                or actual[0].get("providerSpecificData")):
+        existing = [row for row in op.safe_connections() if row["provider"] == "groq"]
+        if len(existing) != 1 or not is_studio_connection(existing[0], connection_id):
             return {**result, "status": "IMPORT_READBACK_FAILED_ALLOWLIST_UNCHANGED"}, 1
         op.save(record_path, json.dumps({"id": connection_id, "signature": signature(key, connection_id)}))
+    if existing[0].get("proxyEnabled") is not False:
+        # The pinned import API ignores proxyEnabled and creates rows with it enabled.
+        # The connection PATCH only persists the setting. The allowlist is still closed.
+        status, _ = op.local("/api/providers/" + connection_id,
+                             payload={"proxyEnabled": False}, method="PATCH")
+        if status != 200:
+            return {**result, "status": "PROXY_DISABLE_FAILED_ALLOWLIST_UNCHANGED"}, 1
+        actual = [row for row in op.safe_connections() if row["provider"] == "groq"]
+        if (len(actual) != 1 or not is_studio_connection(actual[0], connection_id)
+                or actual[0].get("proxyEnabled") is not False):
+            return {**result, "status": "PROXY_READBACK_FAILED_ALLOWLIST_UNCHANGED"}, 1
     status, fresh = op.local("/api/settings")
     if status != 200 or not strict_settings(fresh) or fresh["modelVisibilityAllowlist"] != current:
         return {**result, "status": "BLOCKED_SETTINGS_CHANGED"}, 1
