@@ -39,7 +39,7 @@ On 10 December 2026, restoring rootless Docker's default bridge NAT recovered HT
 
 ### Provider registration and approval
 
-Create accounts and keys yourself. Enter provider keys only in the local OmniRoute dashboard under **Providers**. Keep each connection disabled until the exact account, model, quota and billing behavior are verified. No provider is currently approved or live-tested on this workstation.
+Create accounts and keys yourself, then fill the single local .env file described in the [headless commands](#headless-provider-commands). Do not use the OmniRoute dashboard for routine onboarding. Keep each connection blocked from production until the exact account, model, quota and billing behavior are verified. No provider has yet passed a live inference test on this workstation.
 
 | Provider | Where to start | Published evidence and decision |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ For each connection capture the region and account tier, exact model ID, text an
 
 The pinned release lacks hard-stop metadata for the relevant Gemini, NVIDIA and OpenRouter catalog entries. An account showing free tokens will still be excluded by strict policy. Z.ai and Vercel have quota adapters, but no matching hard-stop free catalog entry was found. Cloudflare Workers AI is a potential second candidate. The pinned Mistral Small 3.1 entry has hard-stop metadata and a quota adapter. Workers Free has a shared daily allowance of 10,000 Neurons reset at midnight UTC. Image input on the exact routed endpoint remains unverified. [Pinned free catalog](https://github.com/cheaper-inference/OmniRoute/blob/v3.8.55/open-sse/config/freeModelCatalog.data.ts) · [Pinned quota adapters](https://github.com/cheaper-inference/OmniRoute/blob/v3.8.55/open-sse/services/usage/fetcherProviders.ts) · [Cloudflare plan limits](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 
-1. Complete local dashboard authentication. Register with providers yourself and enter official API credentials in OmniRoute's Providers UI. Start with NVIDIA, Google AI Studio, Groq, OpenRouter and Z.ai only if the specific account and API permit the intended automated use in your region. Do not configure consumer chat/session scraping, proxy workarounds, extra accounts to evade limits, or unapproved third-party endpoints.
+1. Complete gateway authentication once. Register with providers yourself and enter official API credentials in the protected .env. The headless operator imports reviewed native connections through the management API. Start with NVIDIA, Google AI Studio, Groq, OpenRouter and Z.ai only if the specific account and API permit the intended automated use in your region. Do not configure consumer chat/session scraping, proxy workarounds, extra accounts to evade limits, or unapproved third-party endpoints.
 2. In Settings enable strict free access, hide paid models and exclude ToS-avoid providers. Set a nonempty model visibility allowlist containing provider-qualified IDs or provider-qualified globs for the official routes you approve. Use the actual provider identifiers shown by OmniRoute; do not assume every displayed model is free. Do not add a blanket wildcard or unofficial provider.
 3. Disable prompt compression, speculative/parallel/fusion or external decider strategies for this production workflow. The Compose environment explicitly disables free-pool widening and the optional paid Jev/decision strategies.
 4. Create two distinct gateway API keys: a restricted inference key for the three auto aliases, and a separate manage-scope key for policy inspection. Put them into the ignored .env as STUDIO_OMNIROUTE_API_KEY and STUDIO_OMNIROUTE_POLICY_KEY. The trusted writer uses the second only for GET /api/settings. It is still a powerful credential; do not share it with untrusted clients or mount it into renderer/speech containers.
@@ -121,18 +121,43 @@ MkDocs is available via docker compose up -d docs at http://localhost:8000. Rebu
 
 ## Headless provider commands
 
-The operator runs in a short-lived Docker container that shares the gateway's network namespace. The operator reads official provider metadata and the pinned gateway's management and candidate APIs. Only the operator mounts the local credential directory. The regular writer, renderer and speech jobs do not mount it.
+The operator runs in a short-lived Docker container that shares the gateway's network namespace. The operator reads official provider metadata and the pinned gateway's management and candidate APIs. Only the operator mounts the local credential directory. The ordinary OmniRoute writer, renderer and speech jobs do not mount the directory. The opt-in OpenRouter writer mounts only its specific key and receipt. The operator alone mounts the protected .env read-only.
 
 ```bash
 docker compose up -d --wait omniroute
 STUDIO_BUILD_NETWORK=host docker compose build tools
-bash docker/providers.sh add openrouter
+bash docker/providers.sh init-env
+# Fill the provider key fields in the local .env, without displaying the file.
+bash docker/providers.sh sync-env
 bash docker/providers.sh check
 bash docker/providers.sh discover nvidia
 bash docker/providers.sh free
 bash docker/providers.sh quota openrouter
 bash docker/providers.sh routing
 ```
+
+### One-file credential intake
+
+`init-env` creates the ignored local .env from .env.example, or appends missing assignments without modifying existing ones. It requires a regular file owned by the operator and sets permissions to 0600. The seven initial provider keys are NVIDIA_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, ZAI_API_KEY, GEMINI_API_KEY, VERCEL_AI_GATEWAY_API_KEY, and CLOUDFLARE_API_TOKEN. CLOUDFLARE_ACCOUNT_ID is reserved for account-scoped Cloudflare quota/discovery integration; token validation alone does not establish that account's Workers Free plan.
+
+Enter plain literal values (single or double quotes are also accepted, without escaping or interpolation). Leave unused fields empty. Do not source, print or transmit .env; never run unredacted Compose configuration output in an agent transcript. The container reads only the known provider fields. `sync-env` stages nonblank values in mode-0600 files, skips blanks without revoking existing credentials, and refuses conflicting staged keys unless explicitly invoked with --replace. A changed staged key invalidates the corresponding local inventory's old test evidence; signed OpenRouter receipts cannot authorize a different key. Staging never changes or revokes an already saved gateway connection. Credential rotations for existing native connections require explicit reconciliation before further production.
+
+### Native OmniRoute Groq configuration
+
+Review the [provider research](provider-research.md). Groq is the first native strict-route candidate because the pinned gateway already has exact free catalog entries and a rate-limit adapter. The local operator cannot infer a Free organization from an API key alone. Confirm in the Groq account billing settings that the exact organization is Free, has no usage-based billing, and permits the workload. Only then set STUDIO_GROQ_FREE_PLAN_CONFIRMED=1 in .env. Do not upgrade this organization while the route is enabled.
+
+```bash
+bash docker/providers.sh sync-env
+bash docker/providers.sh configure-groq
+bash docker/providers.sh configure-groq --apply
+bash docker/providers.sh routing
+```
+
+The first configure command is read-only. Both variants require authenticated live model discovery, positive RPD and TPM header samples and the existing strict/hide-paid/ToS policy with cloud sync disabled. Missing headers, exhausted allowance or an unconfirmed plan block all writes. The apply command uses the documented import API with validateKeys=false, because the normal create/validate endpoint may send a completion. It checks readback and updates only the exact discovered Groq model allowlist via revision-checked PATCH. It preserves unrelated existing connections and refuses a conflicting existing Groq connection or unrelated allowlist instead of overwriting them. A credential-bound local record supports repeat configuration. Strict quota eligibility remains controlled by OmniRoute; a cold cache or missing quota state can still exclude the candidates. Re-run routing after quota refresh, inspect actual exclusions, and do not weaken the policy.
+
+After eligible native candidates appear for the required roles, run the existing `docker compose run --rm -T api-writer python -m omniroute_client --probe` and an explicitly authorized free vision test. Record real model response, token usage, provider account usage and zero billing. Configuration alone is not a passed inference test. Groq's Free-plan attestation is an operator/account fact, not an independently authenticated plan API response. Never activate a paid organization.
+
+OpenRouter's newly released zero-price variants are not automatically eligible under the pinned strict gateway. Continue to use the verified exact-price OpenRouter test/profile for those candidates, not a catalog-only relabel or a paid fallback. Native support for the other providers is pending the required account, terms and quota evidence. The system uses the supported upstream API and leaves the seven pinned submodules unchanged.
 
 `add` prompts with typing hidden. For an existing private input stream, use `bash docker/providers.sh add openrouter --stdin < /path/to/private-key-file`. You can also create a file named after the provider in `.provider-credentials/` with mode 0600. The directory must be owned by you and have mode 0700. Use the provider IDs `nvidia`, `groq`, `openrouter`, `zai`, `gemini`, `vercel` and `cloudflare-ai`. An explicit `--replace` changes the staged file. Existing OmniRoute credentials remain encrypted in its volume. The staged files and timestamped inventory under `output/providers/` are ignored by Git and excluded from Docker builds. The inventory excludes credential and error bodies.
 
@@ -146,7 +171,7 @@ bash docker/providers.sh test openrouter 'publisher/model:free'
 
 The evaluation refreshes the public catalog, verifies the key on the protected endpoint, requires the exact `:free` ID with zero prices, and sends one bounded request with a zero price ceiling and provider fallback disabled. It checks the actual response and cost metadata. Missing price, missing authentication and paid models block the request. HTTP 429 is recorded as rate-limited unless a specific quota window is verified. Public free variants publish 20 requests/minute and 50 requests/day by default, with a higher daily cap for eligible funded accounts. Those figures do not represent remaining requests in the current account. The `free` listing expires catalog and inference evidence after 24 hours. [OpenRouter price ceiling](https://openrouter.ai/blog/tutorials/how-to-get-the-lowest-cost-llm-inference-on-openrouter/)
 
-`routing` reports the live writer, scene and vision candidate pools using the studio inference credential. The headless operator stages keys independently. It preserves existing gateway connections and leaves registration and production disabled when strict routing, account billing, or intended-use rights are unverified. In this release `POST /api/providers` automatically tests new connections, and `POST /api/providers/validate` and the saved connection test can send a completion. This workflow does not call those mutating endpoints. Pinned OmniRoute's import API can skip validation, but importing an active key alone does not establish a safe production route.
+`routing` reports the live writer, scene and vision candidate pools using the studio inference credential. The headless operator stages keys independently. It preserves existing gateway connections and leaves registration and production disabled when strict routing, account billing, or intended-use rights are unverified. In this release `POST /api/providers` automatically tests new connections, and `POST /api/providers/validate` and the saved connection test can send a completion. The native Groq workflow uses only the reviewed import endpoint with validation disabled and a revision-checked settings update. It does not use create/validate endpoints for credential onboarding. Pinned OmniRoute's import API can skip validation, but importing an active key alone does not establish a safe production route.
 
 ## OpenRouter free production profile
 
@@ -158,7 +183,7 @@ Muse Ember 1.1 is the initial enabled candidate for synthetic studio content bec
 
 ```bash
 STUDIO_BUILD_NETWORK=host docker compose build tools
-bash docker/providers.sh add openrouter
+bash docker/providers.sh sync-env
 bash docker/providers.sh test openrouter 'meta/muse-ember-1.1:free'
 STUDIO_INFERENCE_BACKEND=openrouter-free bash docker/autonomous.sh 'A robot applies for a human job' 20
 ```
@@ -212,4 +237,4 @@ Once the specific provider reports HTTP_REACHED, use its official account/API-ke
 
 Use approved free accounts only; retain strict free policy and the allowlist. Once approved eligible capacity is available, run the existing `python -m omniroute_client --probe` command inside api-writer as described above.
 
-The workstation repair restored HTTPS without recreating the studio networks. The authenticated connection inventory contained zero saved providers, so credential validation is pending. Enter credentials in [Providers on the local dashboard](http://localhost:20128/dashboard/providers) using the official account flow above. Keep production blocked until an approved provider has verified free capacity.
+The workstation repair restored HTTPS without recreating the studio networks. The authenticated connection inventory contained zero saved providers, so credential validation is pending. Use the headless .env intake described above rather than entering credentials into the dashboard. Keep production blocked until an approved provider has verified free capacity.

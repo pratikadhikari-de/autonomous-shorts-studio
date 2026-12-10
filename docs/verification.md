@@ -203,3 +203,7 @@ Public OpenRouter discovery returned HTTP 200 with 448 model IDs. Ten exact `:fr
 | Groq credential metadata | BLOCKED | Awaiting a staged Groq key. |
 
 Run the end-to-end acceptance using the [OpenRouter free production profile](omniroute.md#openrouter-free-production-profile). The table records the initial implementation run.
+
+## Single env intake and native gateway configuration
+
+The owner requested one local .env for all providers and no dashboard onboarding. Added protected template initialization, literal provider-only parsing, explicit conflict handling, stale evidence invalidation and a native Groq configuration command with live quota-header and owner Free-plan confirmation gates. Added the [dated provider research](provider-research.md). Offline CI verifies the code and configuration, not the owner's actual keys or provider plan. The remote changes do not import live credentials, activate paid routes, modify pinned upstream source or prove live inference. Native OpenRouter/other-provider compatibility still requires additional verified support; the exact zero-price OpenRouter profile is retained.

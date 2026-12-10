@@ -6,7 +6,11 @@ Set gateway secrets in .env using the API-first guide, then run:
 
 ```bash
 bash docker/api-bootstrap.sh
-# Configure authorized free provider accounts and strict policy.
+# Create or extend the local .env, fill provider keys and inspect them.
+bash docker/providers.sh init-env
+bash docker/providers.sh sync-env
+bash docker/providers.sh check
+# Follow the native gateway approval steps in the operator guide.
 bash docker/api-acquire.sh
 docker compose run --rm -T api-writer python -m omniroute_client --probe
 bash docker/autonomous.sh 'A funny robot loses its own instruction manual' 20

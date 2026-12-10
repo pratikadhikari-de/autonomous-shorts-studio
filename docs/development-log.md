@@ -86,3 +86,7 @@ Remote review of workstation commit 31406f6 found an already documented bridge H
 ## 10 December 2026 — rootless Docker bridge repair
 
 The owner approved the shared daemon restart after the gateway timed out on all seven official provider hosts and the host-network control reached each one. The workstation backup retains the original service unit and drop-in. Removing the explicit `--iptables=false` startup flag restored bridge masquerading and HTTPS to all seven hosts on OmniRoute v3.8.55. The gateway still has zero stored provider connections and the strict studio allowlist remains closed. See the [verification results](verification.md#provider-transport-repair-on-10-december-2026).
+
+## One-file headless onboarding
+
+The remote follow-up to 8e02448 consolidates the seven initial provider credentials in .env, stages them only through the trusted operator, and adds a guarded native Groq import/allowlist workflow plus fresh quota sampling. The dated provider research explains the limitations of OmniRoute 3.8.55 and the remaining account-specific verification. Existing local credentials, volumes, native connections and the direct OpenRouter backend are preserved. No new workstation inference was performed by the remote implementation.
