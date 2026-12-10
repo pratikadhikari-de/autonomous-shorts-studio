@@ -144,7 +144,7 @@ Enter plain literal values (single or double quotes are also accepted, without e
 
 ### Native OmniRoute Groq configuration
 
-Review the [provider research](provider-research.md). Groq is the first native strict-route candidate because the pinned gateway already has exact free catalog entries and a rate-limit adapter. The local operator cannot infer a Free organization from an API key alone. Confirm in the Groq account billing settings that the exact organization is Free, has no usage-based billing, and permits the workload. Only then set STUDIO_GROQ_FREE_PLAN_CONFIRMED=1 in .env. Do not upgrade this organization while the route is enabled.
+Review the [current free model inventory](provider-research.md#current-free-access-by-provider). The Groq Free-plan account passed direct text and vision tests. Its model-list endpoint omits the quota headers required by the pinned strict gateway, including after successful completions. Native routing and automatic failover remain blocked. When onboarding an account, verify the exact Groq organization in its billing settings before setting STUDIO_GROQ_FREE_PLAN_CONFIRMED=1 in .env. Keep its plan on Free while the route is enabled.
 
 ```bash
 bash docker/providers.sh sync-env

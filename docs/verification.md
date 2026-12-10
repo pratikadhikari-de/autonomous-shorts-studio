@@ -230,3 +230,7 @@ The ten exact OpenRouter free variants were `google/gemma-4-26b-a4b-it:free`, `g
 `nvidia/nemotron-3.5-super-vl:free` returned `STUDIO_OK` through OpenRouter at 23 prompt tokens, 4 output tokens and $0 reported cost. A separate generation-ledger lookup returned HTTP 200 and confirmed the zero charge and both native token counts. Use stays limited to internal evaluation under the endpoint's trial terms. [OpenRouter free models](https://openrouter.ai/collections/free-models/) · [Nemotron endpoint terms](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free)
 
 Strict OmniRoute returned zero candidates for writing, scenes and vision. The production candidate did not pass inference, so this run did not generate a video. No paid inference or local language model ran. The sanitized evidence is under `output/providers/`. Docker passed 60 regression tests and Compose validation.
+
+## Groq Free-plan follow-up
+
+A replacement Groq key authenticated and returned 11 models. The account billing page showed Free as the current plan. Direct GPT-OSS 120B text and Qwen3.8 27B vision with JSON both passed using 127 and 818 tokens respectively. Both completion responses reported a 1,000-request daily limit and an 8,000-token minute limit. A subsequent model-list call still returned no quota headers. The default strict OmniRoute routes were checked again and each returned zero candidates. No autonomous routing, failover or episode was verified. See the [complete free model inventory](provider-research.md#current-free-access-by-provider).
