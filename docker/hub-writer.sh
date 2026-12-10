@@ -47,6 +47,7 @@ done < <(git ls-files -z -- '*.py')
   --env STUDIO_HUB_KEY_FILE=/run/secrets/studio-hub-key \
   --env "STUDIO_WRITER_MODEL=$STUDIO_WRITER_MODEL" --env "STUDIO_SCENE_MODEL=$STUDIO_SCENE_MODEL" \
   --env "STUDIO_REVIEW_MODEL=$STUDIO_REVIEW_MODEL" --env "STUDIO_HUB_MAX_OUTPUT=$STUDIO_HUB_MAX_OUTPUT" \
+  --env STUDIO_HUB_MAX_REQUESTS \
   --env STUDIO_LOCAL_VOICE=kokoro --env STUDIO_SCENE_CONTRACT=typed \
   --env "STUDIO_OMNIROUTE_JSON_MODE=${STUDIO_OMNIROUTE_JSON_MODE:-prompt}" \
   "${mounts[@]}" "$image" "$@"

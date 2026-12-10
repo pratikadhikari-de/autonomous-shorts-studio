@@ -32,6 +32,31 @@ GUIDANCE = (
 )
 
 
+# Short wire property names keep two shots within one bounded Groq completion.
+COMPACT_SHAPE = fields(kind=SHAPE["properties"]["kind"], id=TEXT,
+                       p=TEXT, v=SHAPE["properties"]["values"], d=TEXT,
+                       f=TEXT, s=TEXT, w=NUM)
+COMPACT_SCENE = fields(shapes=array(COMPACT_SHAPE,4,9), motions=ART["properties"]["motions"])
+COMPACT_GUIDANCE = (
+    "Use 6–9 readable shapes per 600 x 850 shot. Each shape has kind, id, p, v, d, f, s, w. "
+    "p is the ID of an earlier group or an empty string. v is the coordinate array. "
+    "d is an SVG path starting M for kind path, otherwise empty. "
+    "f and s are #RRGGBB fill and stroke or none. w is stroke width. "
+    "v by kind: rect [x,y,width,height,rx], circle [cx,cy,r], ellipse [cx,cy,rx,ry], "
+    "line [x1,y1,x2,y2], polygon/polyline [x1,y1,x2,y2,...], path/group []. "
+    "Use unique short IDs. At least one real motion targets an existing visible shape or group. "
+    "Motion property x/y/rotate/scale/opacity and style once/sway/pulse, with distinct start and end. "
+    "Draw the literal action and keep the subject recognizable."
+)
+
+
+def compile_compact_scene(data):
+    shapes = [{"kind":shape["kind"], "id":shape["id"], "parent":shape["p"],
+                "values":shape["v"], "path":shape["d"], "fill":shape["f"],
+                "stroke":shape["s"], "stroke_width":shape["w"]} for shape in data["shapes"]]
+    return compile_scene({"shapes":shapes,"motions":data["motions"]})
+
+
 def bounded(value, lo=-1700, hi=1700):
     return type(value) in (int,float) and math.isfinite(value) and lo <= value <= hi
 

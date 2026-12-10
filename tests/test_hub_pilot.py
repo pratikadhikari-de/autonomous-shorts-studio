@@ -98,6 +98,65 @@ class HubPilotTests(unittest.TestCase):
             self.assertEqual(len(list(p.glob("plan-attempt-*.json"))), 1)
             self.assertFalse((p/"selected.json").exists())
 
+    def test_groq_storyboard_uses_strict_schema_with_low_reasoning(self):
+        response = {"choices":[{"finish_reason":"stop","message":{"content":'{"result":"READY"}'}}]}
+        with patch("omniroute_client.request", return_value=(response,{})) as request:
+            _, metrics = g.generate(g.route("writer"), "fixture", {"type":"string"},
+                                    max_tokens=32, json_mode="json_schema")
+        payload = request.call_args.args[2]
+        self.assertEqual(payload["reasoning_effort"], "low")
+        self.assertTrue(payload["response_format"]["json_schema"]["strict"])
+        self.assertEqual(metrics["response_format"], "json_schema")
+        request.assert_called_once()
+
+    def test_resume_counts_blocked_call_and_reserves_final_vision(self):
+        from director import CRITERIA, make_plan
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,
+                {"STUDIO_HUB_MAX_REQUESTS":"9"}), patch("director.request_json",
+                side_effect=g.GatewayUnavailable("fixture stop")) as request:
+            p = Path(tmp)
+            (p/"concepts.json").write_text(json.dumps([
+                {"title":str(i),"premise":"fixture"} for i in range(3)]))
+            (p/"concept-reviews.json").write_text(json.dumps([
+                {"index":i,"duplicate":False,**dict.fromkeys(CRITERIA,8)} for i in range(3)]))
+            (p/"inference.json").write_text(json.dumps({"calls":{
+                "concepts":{"status":"schema_valid"}, "concept-reviews":{"status":"schema_valid"},
+                "prior_storyboard":{"status":"blocked"}}}))
+            with self.assertRaises(g.GatewayUnavailable):
+                make_plan(g.route("writer"), "topic", 15, p, comedy=True)
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args[2]["properties"]["scenes"]["maxItems"],4)
+            self.assertEqual(request.call_args.kwargs["json_mode"],"json_schema")
+            rows=json.loads((p/"inference.json").read_text())["calls"]
+            self.assertEqual(len(rows),4)
+            self.assertEqual(rows["prior_storyboard"]["status"],"blocked")
+
+    def test_constrained_scene_pair_preserves_storyboard_and_budget(self):
+        from director import make_plan
+        from test_director import PLAN, ART
+        compact = {
+            "shapes":[{"kind":"rect","id":f"s{i}","p":"","v":[i*30,40,25,30,0],
+                       "d":"","f":"#ffaa00","s":"none","w":0} for i in range(4)],
+            "motions":[{"id":"s0","property":"x","start":0,"end":10,"style":"once"}],
+        }
+        plan = {**PLAN, "scenes":[{**PLAN["scenes"][0],"label":str(i),
+                "seconds": seconds} for i,seconds in enumerate((4,4,4,3))]}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,
+                {"STUDIO_HUB_MAX_REQUESTS":"9","STUDIO_SCENE_CONTRACT":"typed"}), patch(
+                "director.request_json", side_effect=[([compact,compact],{}),(compact,{})]) as request:
+            p = Path(tmp)
+            (p/"plan-accepted.json").write_text(json.dumps(plan))
+            (p/"scene-01-accepted.json").write_text(json.dumps(ART))
+            (p/"inference.json").write_text(json.dumps({"calls":{
+                str(i):{"status":"blocked" if i==5 else "schema_valid"} for i in range(6)}}))
+            board = make_plan(g.route("writer"), "topic", 15, p, scene_model=g.route("writer"))
+            self.assertEqual(len(json.loads(board.read_text())["scenes"]),4)
+            self.assertEqual(request.call_count,2)
+            self.assertEqual(request.call_args_list[0].args[2]["maxItems"],2)
+            self.assertTrue(all(call.kwargs["json_mode"]=="json_schema" for call in request.call_args_list))
+            self.assertEqual(len(json.loads((p/"inference.json").read_text())["calls"]),8)
+            self.assertEqual(json.loads((p/"scene-01-accepted.json").read_text()),ART)
+
     def test_review_retains_rejected_completion(self):
         from director import review
         with tempfile.TemporaryDirectory() as tmp:

@@ -100,8 +100,14 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
     evidence.update(configuration)
     evidence["unloaded"] = False
     active = None
+    pilot = gateway.backend() == "hub-pilot"
+    request_limit = None
+    if pilot and "STUDIO_HUB_MAX_REQUESTS" in os.environ:
+        request_limit = int(os.environ["STUDIO_HUB_MAX_REQUESTS"])
+        if request_limit < 2:
+            raise ValueError("Hub request budget must include a final review")
 
-    def call(tag, prompt, schema, key, max_tokens, context=4096):
+    def call(tag, prompt, schema, key, max_tokens, context=4096, *, json_mode=None):
         nonlocal active
         if active and active != tag:
             unload(active)
@@ -111,15 +117,19 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
             max_tokens = min(max_tokens, gateway.hub_output_cap())
         elif gateway.backend() != "ollama":
             max_tokens = 6000 if tag == gateway.ROUTES["scene"] else max(3000, max_tokens)
-        pilot = gateway.backend() == "hub-pilot"
         if pilot:
+            if request_limit is not None and len(evidence["calls"]) >= request_limit - 1:
+                raise gateway.GatewayUnavailable("Episode request budget reserves the last call for vision")
             if key in evidence["calls"]:
                 key = f"{key}_{time.time_ns()}"
             evidence["calls"][key] = {"status": "started", "requested_route": tag,
                                       "max_output": max_tokens}
+            if json_mode:
+                evidence["calls"][key]["response_format"] = json_mode
             write_json(evidence_path, evidence)
         try:
-            value, metrics = request_json(tag, prompt, schema, context=context, max_tokens=max_tokens)
+            options = {"json_mode":json_mode} if json_mode else {}
+            value, metrics = request_json(tag, prompt, schema, context=context, max_tokens=max_tokens, **options)
         except gateway.GatewayUnavailable as exc:
             if pilot:
                 evidence["calls"][key].update(getattr(exc, "metrics", {}), status="blocked",
@@ -171,12 +181,23 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
             validate_direction(plan, duration)
         else:
             retry_reason = ""
+            scene_limit = min(10, duration // 3)
+            if request_limit is not None:
+                scene_limit = min(scene_limit, request_limit - len(evidence["calls"]) - 2)
+                if scene_limit < 3:
+                    raise gateway.GatewayUnavailable("Episode budget cannot cover the storyboard, three scenes and vision")
+            strict_storyboard = pilot and model in {"groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b"}
+            plan_schema = PLAN
+            if strict_storyboard:
+                properties = PLAN["properties"]
+                plan_schema = {**PLAN, "properties":{**properties,
+                    "scenes":{**properties["scenes"], "maxItems":scene_limit}}}
             for attempt in range(1, 4):
                 prompt = (
                     f"Create a {duration}-second vertical animated video. Brief: {json.dumps(topic)}. "
                     f"{pitch} {guidance} {retry_reason} Decide facts, tone, timing, layout, palette, voice casting, music and scenes. "
                     "Create a clear arc. Assign holds in whole seconds; renderer scales holds to fit. "
-                    f"Use no more than {min(10, duration // 3)} scenes. "
+                    f"Use no more than {scene_limit} scenes. "
                     "Use complete sentences, 1–1.5 words per second, under 100 characters per line. "
                     "Choose a consistent voice per speaking character and describe the delivery of each line. "
                     "Use a different voice for each speaker in dialogue. A silent beat has an empty line. "
@@ -185,7 +206,10 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
                     "Music bpm 45–160, MIDI notes 36–84, gain 0–0.12."
                 )
                 try:
-                    plan = call(model, prompt, PLAN, f"plan_{time.time_ns()}", 1900)
+                    plan = call(model, prompt, plan_schema, f"plan_{time.time_ns()}", 1900,
+                                json_mode="json_schema" if strict_storyboard else None)
+                    if len(plan["scenes"]) > scene_limit:
+                        raise ValueError("Storyboard exceeds the scene budget")
                     write_json(directory / f"plan-attempt-{time.time_ns()}.json", plan)
                     plan["voice_size"] = size
                     plan = fit_scene_times(plan, duration)
@@ -201,6 +225,47 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
             else:
                 raise RuntimeError(retry_reason)
 
+        def scene_brief(index, continuity):
+            scene = plan["scenes"][index]
+            return (
+                f"Create one original vector scene for {json.dumps(topic)}. "
+                f"Shot {index+1}/{len(plan['scenes'])}: {json.dumps(scene['label'])}. "
+                f"Narration: {json.dumps(scene['line'])}. Direction: {json.dumps(scene['art_direction'])}. "
+                f"Palette: {plan['background']}, {plan['accent']}, {plan['text_color']}. "
+                f"Continuity: {continuity}. "
+            )
+
+        compact = pilot and visual_contract == "typed" and scene_model in {
+            "groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b"}
+        if compact:
+            from scene_contract import COMPACT_GUIDANCE, COMPACT_SCENE, compile_compact_scene
+
+        def save_scene(index, raw, compiler):
+            write_json(directory / f"scene-{index+1:02d}-attempt-{time.time_ns()}.json", raw)
+            visual = compiler(raw)
+            validate_visual(visual)
+            write_json(directory / f"scene-{index+1:02d}-accepted.json", visual)
+            return visual
+
+        if request_limit is not None:
+            missing = [i for i in range(len(plan["scenes"]))
+                       if not (directory / f"scene-{i+1:02d}-accepted.json").is_file()]
+            remaining = request_limit - len(evidence["calls"]) - 1
+            if len(missing) > remaining:
+                if not compact or len(missing) != remaining + 1 or remaining < 1:
+                    raise gateway.GatewayUnavailable("Episode budget cannot cover the remaining scenes and vision")
+                first, second = missing[:2]
+                prompt = (
+                    "Create both numbered shots in order. Return exactly two scene objects. "
+                    + scene_brief(first, plan["scenes"][first-1]["art_direction"] if first else "")
+                    + scene_brief(second, plan["scenes"][first]["art_direction"])
+                    + COMPACT_GUIDANCE
+                )
+                pair = call(scene_model, prompt, array(COMPACT_SCENE,2,2), f"scenes_{first}_{second}",
+                            2048, 8192, json_mode="json_schema")
+                for index, raw in zip((first, second), pair, strict=True):
+                    save_scene(index, raw, compile_compact_scene)
+
         scenes = []
         continuity = ""
         for index, scene in enumerate(plan["scenes"]):
@@ -211,12 +276,7 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
             else:
                 error = ""
                 for attempt in range(1, 4):
-                    prompt = (
-                        f"Create one original vector scene for {json.dumps(topic)}. "
-                        f"Shot {index+1}/{len(plan['scenes'])}: {json.dumps(scene['label'])}. "
-                        f"Narration: {json.dumps(scene['line'])}. Direction: {json.dumps(scene['art_direction'])}. "
-                        f"Palette: {plan['background']}, {plan['accent']}, {plan['text_color']}. "
-                        f"Continuity: {continuity}. {error} "
+                    prompt = scene_brief(index, continuity) + error + " " + (
                         "Return static SVG rooted in svg with viewBox='0 0 600 850'. "
                         "Draw the literal subject using rect, circle, ellipse, path, polygon, polyline, line, g, "
                         "linearGradient, radialGradient, stop and defs. No animate, animateTransform, use, xlink, "
@@ -225,16 +285,19 @@ def make_plan(model, topic, duration, directory, feedback=None, scene_model=None
                         "Use one to five motions targeting actual IDs, with property x, y, rotate, scale or opacity."
                     )
                     try:
-                        if visual_contract == "typed":
+                        if compact:
+                            raw = call(scene_model, scene_brief(index, continuity) + COMPACT_GUIDANCE,
+                                       COMPACT_SCENE, f"scene_{index}_{time.time_ns()}", 2048, 8192,
+                                       json_mode="json_schema")
+                            visual = save_scene(index, raw, compile_compact_scene)
+                        elif visual_contract == "typed":
                             from scene_contract import TYPED, GUIDANCE, compile_scene
                             prompt = prompt.split("Return static SVG",1)[0] + GUIDANCE
                             raw = call(scene_model, prompt, TYPED, f"scene_{index}_{time.time_ns()}", 3200, 8192)
+                            visual = save_scene(index, raw, compile_scene)
                         else:
                             raw = call(scene_model, prompt, ART, f"scene_{index}_{time.time_ns()}", 3200, 8192)
-                        write_json(directory / f"scene-{index+1:02d}-attempt-{time.time_ns()}.json", raw)
-                        visual = compile_scene(raw) if visual_contract == "typed" else raw
-                        validate_visual(visual)
-                        write_json(checkpoint, visual)
+                            visual = save_scene(index, raw, lambda value: value)
                         break
                     except (ValueError, KeyError, TypeError, AttributeError) as exc:
                         if gateway.backend() == "hub-pilot":

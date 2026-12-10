@@ -95,12 +95,12 @@ def choose_model(preferred=None, context=4096, role="writer"):
 
 
 def request_json(model, prompt, schema, context=4096, seed=None, max_tokens=1000, images=None,
-                 *, record_response=None, record_chunk=None, sampling=None, timeout=480):
+                 *, record_response=None, record_chunk=None, sampling=None, timeout=480, json_mode=None):
     if gateway.backend() != "ollama":
         if record_chunk or record_response or sampling:
             raise ValueError("Local streaming/benchmark instrumentation requires the Ollama backend")
         return gateway.generate(model, prompt, schema, max_tokens=max_tokens, images=images,
-                                seed=seed, timeout=timeout)
+                                seed=seed, timeout=timeout, json_mode=json_mode)
     require_gpu = os.environ.get("STUDIO_REQUIRE_GPU") == "1"
     options = {"num_ctx": context, "num_thread": 8 if require_gpu else 6, "num_predict": max_tokens}
     if not require_gpu:

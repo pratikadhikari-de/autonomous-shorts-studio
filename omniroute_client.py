@@ -173,7 +173,7 @@ def describe():
             "visible_models": [item["id"] for item in data.get("data", []) if "id" in item]}
 
 
-def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeout=480):
+def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeout=480, json_mode=None):
     from jsonschema import Draft202012Validator
     pilot = backend() == "hub-pilot"
     routes = hub_routes() if pilot else ROUTES
@@ -202,7 +202,7 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
         {"role": "user", "content": content if images else prompt}],
         "max_tokens": max_tokens, "stream": False}
     # Some upstreams reject native structured output. Prompt + local validation is the default.
-    mode = os.environ.get("STUDIO_OMNIROUTE_JSON_MODE", "prompt")
+    mode = json_mode or os.environ.get("STUDIO_OMNIROUTE_JSON_MODE", "prompt")
     if mode == "json_object":
         payload["response_format"] = {"type": "json_object"}
     elif mode == "json_schema":
@@ -210,6 +210,9 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
             "name": "studio_result", "strict": True, "schema": envelope}}
     elif mode != "prompt":
         raise ValueError("Unknown JSON mode")
+    if pilot and mode == "json_schema" and model in {
+            "groq/openai/gpt-oss-120b", "groq/openai/gpt-oss-20b"}:
+        payload["reasoning_effort"] = "low"
     if seed is not None:
         payload["seed"] = seed
     start = time.monotonic()
@@ -226,6 +229,8 @@ def generate(model, prompt, schema, *, max_tokens, images=None, seed=None, timeo
                "reported_model": metadata.get("model"), "request_id": metadata.get("id"),
                "usage": usage if isinstance(usage, dict) else {}, "wall_seconds": time.monotonic()-start,
                "approved_patterns": allow, "finish_reason": None, "local_model_loaded": False}
+    if pilot:
+        metrics["response_format"] = mode
     for name in ("x-omniroute-provider", "x-omniroute-model", "x-actual-model", "x-provider"):
         if headers.get(name):
             metrics[name] = headers[name]

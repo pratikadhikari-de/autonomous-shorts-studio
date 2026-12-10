@@ -33,3 +33,7 @@ The installed tools image had the same image ID on both daemons. The writer reac
 The Kokoro worker found its installed package in the original daemon. The existing renderer found FFmpeg, FFprobe, and the shared cached Whisper model. The isolated Studio checkout used a separate output directory.
 
 Before production, the Hub dashboard recorded four lifetime requests, 1,551 prompt tokens, and 617 completion tokens. Studio's project had one request, 143 prompt tokens, and 465 completion tokens. The dashboard reported $0.00 for both totals. These counts include the earlier live pilot. The previous binding expired at 16:17 CET. At this checkpoint, production was paused pending fresh Groq authorization.
+
+## Bounded resume
+
+Set `STUDIO_HUB_MAX_REQUESTS` to the authorized total when running a bounded episode. Studio counts saved calls, including a rejected or interrupted call, before dispatch. It reserves the last slot for vision. For reviewed Groq GPT-OSS routes, the storyboard uses provider-constrained JSON and local validation. If one fewer scene-generation call remains than the number of unfinished scenes, Studio can request two scenes together using compact typed geometry. It compiles each through the existing visual validator and retains accepted scene checkpoints. A failure still stops the producer. Resume the same output directory only with operator authorization and sufficient remaining calls.
