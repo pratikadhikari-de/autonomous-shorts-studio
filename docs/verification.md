@@ -154,4 +154,24 @@ Kokoro 82M used 1,024.5 MiB peak process RSS, no CUDA allocation, 4.08 seconds t
 
 ## Provider transport correction
 
-The latest workstation evidence above isolates a bridge HTTPS failure. OmniRoute v3.8.55 is the current upstream stable release as checked on 9 December 2026; no version change or upstream modification is justified by that evidence. Added credential-free provider HTTPS probes, optional disposable host-network comparison, a fail-fast startup/production guard and offline regression tests. No API credentials, inference requests or spending are involved in the new transport check. The local daemon's network configuration has not been changed remotely. The owner/local operator must repair and verify bridge egress before treating provider authentication as a separate gate. See the [repair procedure](omniroute.md#troubleshoot-provider-check-failures).
+The remote review added credential-free HTTPS probes, a disposable host-network comparison, a startup and production guard, and offline regression tests. See the [repair procedure](omniroute.md#troubleshoot-provider-check-failures).
+
+## Provider transport repair on 10 December 2026
+
+`bash docker/check-provider-egress.sh --compare-host` reached zero of seven providers from the running gateway before repair. The disposable host-network control reached seven of seven. The effective rootless systemd unit contained `ExecStart=/usr/bin/dockerd-rootless.sh --iptables=false`. The default bridge reported `enable_ip_masquerade=false`. The separate host-loopback drop-in did not set either option. The service logs and local records inspected did not explain why the flag was originally added.
+
+The owner approved restarting shared Docker. The effective unit and drop-in were backed up, then the single disabling flag was removed. Docker 29.10.0 returned with `enable_ip_masquerade=true`. The gateway and Redis returned healthy on their original named volumes. The documentation service was started again and all 21 previously running containers were verified by ID. The gateway remained pinned to OmniRoute v3.8.55.
+
+| Official provider host | Before from gateway | After from gateway |
+| --- | --- | --- |
+| Groq | TIMEOUT | HTTP 401 |
+| OpenRouter | TIMEOUT | HTTP 200 |
+| NVIDIA | TIMEOUT | HTTP 200 |
+| Z.ai | TIMEOUT | HTTP 401 |
+| Gemini | TIMEOUT | HTTP 403 |
+| Vercel AI Gateway | TIMEOUT | HTTP 200 |
+| Cloudflare | TIMEOUT | HTTP 400 |
+
+All seven post-repair responses arrived in 69–245 ms. These credential-free responses verify HTTPS transport. The local management inventory returned HTTP 200 with zero saved connections, which blocks credential validation. The studio client confirmed strict free routing and `blocked-no-approved-models`. No provider key was sent and no inference request was made.
+
+The timeout regression checks Node's numeric DOMException cause code. Docker execution passed 6 probe tests, 37 studio tests and Compose validation. The local logs and private configuration backup are under `output/provider-egress-repair-20261210/`.

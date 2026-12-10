@@ -82,3 +82,7 @@ The owner supplied clean remote c462ce4 and approved stopping heavyweight local 
 ## Provider check failure follow-up
 
 Remote review of workstation commit 31406f6 found an already documented bridge HTTPS timeout and disabled Docker NAT/firewalling. The pinned gateway is still the latest stable version. Kept all seven upstream pins and added bounded, credential-free egress checks before onboarding and production plus a targeted rootless Docker repair procedure. The shared daemon is not restarted or edited remotely; preserve all account data and verify the local repair. Live credentials remain untested.
+
+## 10 December 2026 — rootless Docker bridge repair
+
+The owner approved the shared daemon restart after the gateway timed out on all seven official provider hosts and the host-network control reached each one. The workstation backup retains the original service unit and drop-in. Removing the explicit `--iptables=false` startup flag restored bridge masquerading and HTTPS to all seven hosts on OmniRoute v3.8.55. The gateway still has zero stored provider connections and the strict studio allowlist remains closed. See the [verification results](verification.md#provider-transport-repair-on-10-december-2026).

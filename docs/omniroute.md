@@ -33,7 +33,7 @@ The script initializes only required renderer and Kokoro gitlinks, pulls the ver
 
 The private and egress networks use two small explicit subnets so Docker can start the gateway even when its automatic address pools are exhausted. If the defaults overlap another network on your host, set `STUDIO_API_PRIVATE_SUBNET` and `STUDIO_GATEWAY_EGRESS_SUBNET` to two unused, nonoverlapping subnets in `.env` before first startup. No daemon configuration change is required.
 
-On this workstation the dashboard and private network start, but the rootless daemon's `--iptables=false` flag and disabled masquerading are the leading explanation for failed bridge egress. A public HTTPS control succeeded over host networking. Bootstrap now checks direct provider HTTPS before reporting onboarding readiness. Keep the provider allowlist closed until the bridge reaches the intended providers. See the [repair procedure](#troubleshoot-provider-check-failures) below. Changing and restarting the shared Docker daemon requires owner approval.
+On 10 December 2026, restoring rootless Docker's default bridge NAT recovered HTTPS to all seven tested provider hosts. Bootstrap checks provider HTTPS before reporting onboarding readiness. The provider allowlist remains closed pending account onboarding and verification of free quota. See the [repair procedure](#troubleshoot-provider-check-failures) and [workstation results](verification.md#provider-transport-repair-on-10-december-2026). Changing and restarting the shared Docker daemon requires owner approval.
 
 ## 2. Connect accounts and enforce strict policy
 
@@ -166,4 +166,4 @@ Once the specific provider reports HTTP_REACHED, use its official account/API-ke
 
 Use approved free accounts only; retain strict free policy and the allowlist. Once approved eligible capacity is available, run the existing `python -m omniroute_client --probe` command inside api-writer as described above.
 
-The remote correction adds diagnostic and startup gates, not a completed host repair. Workstation NAT restoration and real provider authentication remain pending.
+The workstation repair restored HTTPS without recreating the studio networks. The authenticated connection inventory contained zero saved providers, so credential validation is pending. Enter credentials in [Providers on the local dashboard](http://localhost:20128/dashboard/providers) using the official account flow above. Keep production blocked until an approved provider has verified free capacity.
