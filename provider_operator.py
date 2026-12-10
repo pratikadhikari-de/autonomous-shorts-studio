@@ -22,12 +22,12 @@ CREDENTIALS = Path("/credentials")
 INVENTORY = Path("/inventory")
 
 
-def local(path, *, inference=False):
+def local(path, *, inference=False, payload=None, method=None):
     key_name = "STUDIO_OMNIROUTE_API_KEY" if inference else "STUDIO_OMNIROUTE_POLICY_KEY"
     key = os.environ.get(key_name)
     if not key:
         raise ValueError(f"{key_name} is missing")
-    return http(GATEWAY + path, bearer(key))
+    return http(GATEWAY + path, bearer(key), payload, method=method)
 
 
 def read_key(provider):
@@ -128,7 +128,7 @@ def free_inventory():
         item = json.loads(path.read_text(encoding="utf-8"))
         fresh = datetime.fromisoformat(item["checked_at"]) > fresh_since
         models = [row for row in item["models"] if fresh and row["classification"] in
-                  ("FREE_BUT_GATEWAY_UNSUPPORTED", "FREE_TRIAL_ONLY")]
+                  ("FREE_BUT_GATEWAY_UNSUPPORTED", "FREE_TRIAL_ONLY", "FREE_PLAN_CANDIDATE")]
         inference = item.get("inference", item.get("last_inference", {"status": "NOT_TESTED"}))
         checked = inference.get("checked_at")
         if (inference["status"] == "PASS" and inference.get("reported_zero_cost") is True
@@ -178,6 +178,9 @@ def sync_env(replace=False):
 def command(args):
     if args.command == "sync-env":
         return sync_env(args.replace)
+    if args.command == "configure-groq":
+        from gateway_configure import configure_groq
+        return configure_groq(args.apply)
     if args.command == "routing":
         return routing(), 0
     if args.command == "free":
@@ -188,7 +191,7 @@ def command(args):
             return {"provider": args.provider, "status": "RUN_CHECK_FIRST"}, 1
         item = json.loads(path.read_text(encoding="utf-8"))
         fields = ("provider", "checked_at", "authentication", "account_quota",
-                  "quota_note", "published_free_variant_limits")
+                  "quota_note", "published_free_variant_limits", "published_free_plan_limits")
         return {field: item[field] for field in fields if field in item}, 0
     rows = safe_connections()
     providers = [args.provider] if args.provider else sorted({row["provider"] for row in rows} |
@@ -260,6 +263,8 @@ def main():
     quota.add_argument("provider", choices=ENDPOINTS)
     sync = sub.add_parser("sync-env", help="Stage nonblank provider keys from the protected .env")
     sync.add_argument("--replace", action="store_true", help="Explicitly replace differing staged keys")
+    config = sub.add_parser("configure-groq", help="Plan or apply native strict routing for a confirmed Groq Free organization")
+    config.add_argument("--apply", action="store_true", help="Import the verified connection and apply an exact allowlist")
     for name in ("free", "routing"):
         sub.add_parser(name)
     args = parser.parse_args()

@@ -5,9 +5,7 @@ umask 077
 if [[ "${1:-}" == init-env ]]; then
   exec bash docker/init-provider-env.sh
 fi
-if [[ "${1:-}" == sync-env || "${1:-}" == configure-groq ]]; then
-  bash docker/init-provider-env.sh >&2
-fi
+bash docker/init-provider-env.sh >&2
 mkdir -p .provider-credentials output/providers
 if [[ -L .provider-credentials || $(stat -c '%a:%u' .provider-credentials) != "700:$(id -u)" ]]; then
   echo 'The .provider-credentials directory must be owned by you and have mode 0700.' >&2

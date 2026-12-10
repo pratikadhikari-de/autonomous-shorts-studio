@@ -24,15 +24,17 @@ NVIDIA_TRIALS = {
     "z-ai/glm-5.3-flash": "No NVIDIA free-catalog entry in OmniRoute 3.8.55",
     "nvidia/nemotron-3.5-super-vl-120b-a12b": "No hard-stop metadata in OmniRoute 3.8.55",
 }
+# Exact live-discovery candidates, not an assertion that the account is free.
+GROQ_CANDIDATES = {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
-def http(url, headers=None, payload=None, *, timeout=16):
+def http(url, headers=None, payload=None, *, timeout=16, method=None):
     """Emit only HTTP status and parsed data. Callers project approved fields."""
     request = urllib.request.Request(
         url, headers={"Accept": "application/json", "Content-Type": "application/json",
                       **(headers or {})},
-        data=None if payload is None else json.dumps(payload).encode(),
+        data=None if payload is None else json.dumps(payload).encode(), method=method,
     )
     try:
         with OPENER.open(request, timeout=timeout) as response:
@@ -134,6 +136,9 @@ def discover(provider, key):
     result = {"provider": provider, "transport_http": transport, "auth_http": auth_http,
               "authentication": auth, "account_quota": quota,
               "quota_note": "No verified account-specific inference allowance or reset"}
+    if provider == "groq":
+        result["published_free_plan_limits"] = {"rpm": 30, "rpd": 1000, "tpm": 8000, "tpd": 200000}
+        result["quota_note"] = "Published model-specific Free limits; not proof of organization tier or remaining quota"
     if provider == "openrouter":
         result["published_free_variant_limits"] = {"rpm": 20, "default_rpd": 50,
                                                       "rpd_for_eligible_funded_accounts": 1000}
@@ -152,6 +157,10 @@ def classify(provider, model, row, auth):
         status, reason = "AUTH_FAILED", "Official metadata returned HTTP 401"
     elif provider == "nvidia" and model in NVIDIA_TRIALS:
         status, reason = "FREE_TRIAL_ONLY", NVIDIA_TRIALS[model]
+    elif provider == "groq" and model in GROQ_CANDIDATES:
+        status, reason = "FREE_PLAN_CANDIDATE", "Published Groq Free-plan model; account plan and fresh strict quota must be verified"
+    elif provider == "gemini" and model in ("models/gemini-3.8-flash", "gemini-3.8-flash"):
+        status, reason = "FREE_PLAN_CANDIDATE", "Published Gemini Free tier; project billing, terms and gateway support unverified"
     elif provider == "openrouter":
         if free_variant(model, row):
             status, reason = "FREE_BUT_GATEWAY_UNSUPPORTED", "Exact zero-price variant; pinned strict gateway lacks hard-stop evidence"
